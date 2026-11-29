@@ -9,8 +9,8 @@
 +    # Stark: a refusal is an answer, not a transport failure. claude.ai reads any 403 as "blocked by a
 +    # firewall", so a tool the role may not use answers HTTP 200 with a tool error (401 stays for sign-in).
 +    rescue_from CanCan::AccessDenied do |e|
-+      reason = " #{e.message}" unless e.message == CanCan::AccessDenied.new.message # a Stark guard's reason
-+      refuse("Forbidden: your DocuSeal role does not allow this.#{reason}")
++      generic = e.message == CanCan::AccessDenied.new.message # else a Stark guard or tool gave its own reason
++      refuse("Forbidden: #{generic ? 'your DocuSeal role does not allow this.' : e.message}")
      end
  
      rescue_from ActiveRecord::RecordNotFound do
@@ -27,7 +27,7 @@
      end
  
      def verify_mcp_enabled!
-@@ -61,7 +68,14 @@
+@@ -61,7 +68,16 @@
                                        key: AccountConfig::ENABLE_MCP_KEY,
                                        value: true)
  
@@ -35,15 +35,17 @@
 +      refuse('MCP is turned off for this DocuSeal account. An admin can turn it on in Settings > MCP.')
 +    end
 +
-+    # Stark: tools/call gets a tool error; any other method a JSON-RPC error; both over HTTP 200.
++    # Stark: tools/call gets a tool error; any other request a JSON-RPC error; both over HTTP 200. A notification
++    # (no id) gets no answer, as JSON-RPC wants: 202, and nothing was done.
 +    def refuse(message)
++      return head(:accepted) unless mcp_body.key?('id')
 +      return render_tool_error(message) if mcp_body['method'] == 'tools/call'
 +
 +      render_error(-32_603, message, id: mcp_body['id'])
      end
  
      def current_user
-@@ -75,7 +89,8 @@
+@@ -75,7 +91,8 @@
  
        sha256 = Digest::SHA256.hexdigest(token)
  

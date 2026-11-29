@@ -29,8 +29,8 @@ DocuSeal, unchanged.
   last admin stays one. Nobody but an admin sets who gets a copy of a signed contract, so the send
   tool offers no BCC.
 - Through the MCP server, being refused is an ordinary answer: the tool says "Forbidden" and why,
-  and Claude carries on. Only a missing, expired or revoked sign-in is an HTTP error (401), because
-  that is what makes Claude sign in again. An account with the MCP server turned off answers every
+  and Claude carries on. The only refusal that is an HTTP error is a missing, expired or revoked
+  sign-in (401), because that is what makes Claude sign in again. An account with the MCP server turned off answers every
   call the same way, naming the setting: it is a decision an admin took, not a broken connection,
   and signing in again would not change it. (claude.ai presents any HTTP 403 as "blocked by a
   firewall", which members would otherwise see on every refusal.)

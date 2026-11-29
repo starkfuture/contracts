@@ -112,13 +112,15 @@ def mcp(bearer, tool=None, args=None):
             status, www, body = r.status, r.headers.get("WWW-Authenticate", ""), json.loads(r.read())
     except urllib.error.HTTPError as e:  # only sign-in problems may be an HTTP error (401)
         return e.code, e.headers.get("WWW-Authenticate", ""), f"http {e.code}", None
+    if status != 200 or body.get("jsonrpc") != "2.0" or body.get("id") != 1:
+        return status, www, f"bad envelope {body}", None
     if body.get("error"):
         return status, www, "rpc: " + str(body["error"].get("message") if isinstance(body["error"], dict) else body["error"]), None
     res = body.get("result") or {}
     if not tool:
         return status, www, "ok", res
     text = res["content"][0]["text"]
-    if res.get("isError"):  # refusals are tool results over HTTP 200
+    if res.get("isError") is True:  # refusals are tool results over HTTP 200
         return status, www, "Forbidden" if text.startswith("Forbidden: your DocuSeal role") else "error: " + text, None
     return status, www, "ok", json.loads(text)
 
