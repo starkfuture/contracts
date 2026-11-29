@@ -1,0 +1,12 @@
+--- a/app/controllers/mcp/search_documents_controller.rb
++++ b/app/controllers/mcp/search_documents_controller.rb
+@@ -48,8 +48,7 @@
+           status: Submissions::SerializeForApi.build_status(submission, submission.submitters),
+           submitters: submission.submitters.map do |s|
+             { email: s.email, name: s.name, phone: s.phone, status: s.status }
+-          end,
+-          documents_url: submission_url(submission.id)
++          end
+         }
+       end
+ 

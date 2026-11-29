@@ -176,6 +176,8 @@ check("mcp: m1 search_templates sees only its own and shared", names == ["Compan
 data = mcp("m2", "search_documents", {"q": ""})  # [{id, ...}] one per submission
 seen = {d["id"] for d in data} if data is not None else None
 check("mcp: m2 search_documents lists exactly its own contracts", seen == set(made.get("m2", [])), seen)
+check("mcp: search_documents gives no web link (it would point at the public host, where it does not open)",
+      data is not None and all("documents_url" not in d for d in data), data and sorted(data[0]))
 
 # --- Web pages and settings ---------------------------------------------------------------------
 web = {u: Web(u) for u in U}
@@ -333,22 +335,21 @@ def mcpx(who, tool, args):
                                  data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                                                   "params": {"name": tool, "arguments": args}}).encode(),
                                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    # A refusal must be an ordinary tool result over HTTP 200: claude.ai shows any 403 as "blocked by a firewall".
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             body = json.loads(r.read())
     except urllib.error.HTTPError as e:
-        raw = e.read()
-        try:
-            body = json.loads(raw)
-        except ValueError:
-            return f"http {e.code}", None
-    if isinstance(body.get("error"), str):
-        return "refused: " + body["error"], None
+        return f"http {e.code}", None
     if body.get("error"):
-        return ("Forbidden" if body["error"].get("message") == "Forbidden" else f"rpc {body['error']}"), None
+        return f"rpc {body['error']}", None
     res = body.get("result") or {}
     text = res["content"][0]["text"]
     if res.get("isError"):
+        if text.startswith("Forbidden: your DocuSeal role does not allow this."):
+            return "Forbidden", None
+        if text.startswith("MCP is turned off for this DocuSeal account."):
+            return "refused: MCP is disabled", None
         return ("Not found" if text == "Not found" else "error: " + text), None
     return "ok", json.loads(text)
 
@@ -531,6 +532,15 @@ check("mcp: inviting with an unknown role is refused (upstream would make an adm
 for tool in ("get_document", "list_users"):
     o, _ = mcpx(CAST["mcp_off"], tool, {"submission_id": nomail_id})
     check(f"mcp: account with MCP disabled is refused ({tool})", o == "refused: MCP is disabled", o)
+req = urllib.request.Request(BASE + "/mcp", method="POST", data=json.dumps({"jsonrpc": "2.0", "id": 7, "method": "tools/list"}).encode(),
+                             headers={"Authorization": f"Bearer {CAST['mcp_off']}", "Content-Type": "application/json"})
+try:
+    with urllib.request.urlopen(req, timeout=30) as r:
+        status, body = r.status, json.loads(r.read())
+except urllib.error.HTTPError as e:
+    status, body = e.code, {}
+check("mcp: account with MCP disabled gets a JSON-RPC error over HTTP 200 outside tools/call too",
+      status == 200 and body.get("id") == 7 and "MCP is turned off" in (body.get("error") or {}).get("message", ""), f"{status} {body}")
 
 failed = [r for r in results if not r[0]]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")

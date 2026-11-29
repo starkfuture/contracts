@@ -28,6 +28,15 @@ DocuSeal, unchanged.
   templates; admins list users, invite them and change roles. Nobody changes their own role, so the
   last admin stays one. Nobody but an admin sets who gets a copy of a signed contract, so the send
   tool offers no BCC.
+- Through the MCP server, being refused is an ordinary answer: the tool says "Forbidden" and why,
+  and Claude carries on. Only a missing, expired or revoked sign-in is an HTTP error (401), because
+  that is what makes Claude sign in again. An account with the MCP server turned off answers every
+  call the same way, naming the setting: it is a decision an admin took, not a broken connection,
+  and signing in again would not change it. (claude.ai presents any HTTP 403 as "blocked by a
+  firewall", which members would otherwise see on every refusal.)
+- MCP results carry no links into the admin web app: the server only knows the public host, where
+  those pages do not open. A contract is followed with get_document.
+  **Open gap:** create_template still returns an `edit_url` on the public host.
 - People sign in with their company Google account. A company address with no DocuSeal user yet gets
   one as a member; an admin raises the role. Archived users stay out. Accounts outside the company
   domain are refused, even inside a company Google Workspace. Password sign-in keeps working
@@ -78,7 +87,8 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
 | 0011 | `app/views/devise/sessions/_omniauthable.html.erb` | "Sign in with Google" on the sign-in page (empty upstream). |
 | 0012 | `app/controllers/mcp_controller.rb` | Registers the Stark MCP tools. |
 | 0013 | `app/controllers/mcp/send_documents_controller.rb` | Send without email (returns the signing links), signing order, invitation text, editable prefill. |
-| 0014 | `app/controllers/mcp/mcp_base_controller.rb` | The MCP server also accepts tokens from the Claude sign-in, and its 401 says where to sign in. |
+| 0014 | `app/controllers/mcp/mcp_base_controller.rb` | The MCP server also accepts tokens from the Claude sign-in, and its 401 says where to sign in. Refusals (a role, a Stark guard, MCP turned off) answer as tool errors, not HTTP 403. |
+| 0015 | `app/controllers/mcp/search_documents_controller.rb` | No link to the contract's admin page (it would point at the public host). |
 
 | Stark file | What |
 |---|---|
