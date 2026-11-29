@@ -110,23 +110,24 @@ def mcp(bearer, tool=None, args=None):
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             status, www, body = r.status, r.headers.get("WWW-Authenticate", ""), json.loads(r.read())
-    except urllib.error.HTTPError as e:  # a CanCan denial is a 403 carrying a JSON-RPC "Forbidden"
-        try:
-            err = json.loads(e.read()).get("error")
-        except ValueError:
-            err = None
-        return e.code, e.headers.get("WWW-Authenticate", ""), err.get("message") if isinstance(err, dict) else "refused", None
+    except urllib.error.HTTPError as e:  # only sign-in problems may be an HTTP error (401)
+        return e.code, e.headers.get("WWW-Authenticate", ""), f"http {e.code}", None
+    if status != 200 or body.get("jsonrpc") != "2.0" or body.get("id") != 1:
+        return status, www, f"bad envelope {body}", None
     if body.get("error"):
-        return status, www, body["error"].get("message", "error") if isinstance(body["error"], dict) else body["error"], None
+        return status, www, "rpc: " + str(body["error"].get("message") if isinstance(body["error"], dict) else body["error"]), None
     res = body.get("result") or {}
     if not tool:
         return status, www, "ok", res
     text = res["content"][0]["text"]
-    return status, www, ("error: " + text) if res.get("isError") else "ok", None if res.get("isError") else json.loads(text)
+    if res.get("isError") is True:  # refusals are tool results over HTTP 200
+        return status, www, "Forbidden" if text.startswith("Forbidden: your DocuSeal role") else "error: " + text, None
+    return status, www, "ok", json.loads(text)
 
 
 def works(access):
-    return mcp(access)[0] == 200
+    s, _, outcome, _ = mcp(access)
+    return s == 200 and outcome == "ok"
 
 
 def rejected(access):  # exactly "not authenticated", not some other failure
@@ -312,11 +313,15 @@ mcp(U["admin"]["mcp"], "set_user_role", {"user_id": U["m1"]["id"], "role": "memb
 check("live: ... and loses them when put back to member", mcp(m1["access_token"], "list_users", {})[2] == "Forbidden")
 
 admin.mcp_switch(False)
-off = mcp(m1["access_token"])[0]
+off = mcp(m1["access_token"], "search_templates", {"q": ""})[::2]
 _, _, _, loc, _ = sign_in(CLIENT, "as-m1")
 refused_new = query(loc).get("error") == "access_denied"
 admin.mcp_switch(True)
-check("live: the account's MCP switch off stops the token and refuses new connections", off == 403 and refused_new and works(m1["access_token"]), f"{off} {loc}")
+check("live: the account's MCP switch off stops the token (a tool error over HTTP 200, not a 401 re-sign-in) "
+      "and refuses new connections, and on again it works",
+      off[0] == 200 and off[1].startswith("error: MCP is turned off") and refused_new and works(m1["access_token"]), f"{off} {loc}")
+s, _, outcome, _ = mcp(U["m1"]["mcp"], "set_user_role", {"user_id": U["m1"]["id"], "role": "admin"})
+check("a refusal is an ordinary tool result over HTTP 200 with a plain reason (not a 403)", s == 200 and outcome == "Forbidden", f"{s} {outcome}")
 
 tmp = connect(CLIENT, "as-oauthtemp")
 uid = None

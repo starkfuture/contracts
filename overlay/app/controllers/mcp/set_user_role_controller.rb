@@ -28,7 +28,7 @@ module Mcp
       user = User.accessible_by(current_ability).find(mcp_params['user_id'])
 
       authorize!(:update, user)
-      raise CanCan::AccessDenied if user.id == current_user.id
+      raise CanCan::AccessDenied, 'Nobody changes their own role.' if user.id == current_user.id
       return render_tool_error('Integration users have no role to change') if user.role == 'integration'
 
       unless mcp_params['role'].in?(User::ROLES)
