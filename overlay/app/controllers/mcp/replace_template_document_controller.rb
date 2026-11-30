@@ -99,7 +99,7 @@ module Mcp
       raise Templates::CreateAttachments::InvalidFileType, ONE_FILE if type.in?(ZIP_TYPES)
 
       ActionDispatch::Http::UploadedFile.new(tempfile:, filename:, type:)
-    rescue Faraday::Error, URI::Error, ArgumentError => e # unreachable host, timeout, malformed URL
+    rescue Faraday::Error, URI::Error, Addressable::URI::InvalidURIError, ArgumentError => e # unreachable, timeout, malformed
       raise DownloadUtils::UnableToDownload, "Error loading: #{url} (#{e.class.name.demodulize})"
     end
   end
