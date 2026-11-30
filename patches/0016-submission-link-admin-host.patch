@@ -1,0 +1,11 @@
+--- a/lib/replace_email_variables.rb
++++ b/lib/replace_email_variables.rb
+@@ -192,7 +192,7 @@
+   end
+ 
+   def build_submission_link(submission)
+-    Rails.application.routes.url_helpers.submission_url(submission, **Docuseal.default_url_options)
++    Rails.application.routes.url_helpers.submission_url(submission, **(Stark::AdminLinks.url_options || Docuseal.default_url_options))
+   end
+ 
+   def build_submission_submitters(submission)

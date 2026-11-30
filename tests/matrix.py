@@ -559,6 +559,11 @@ for rid in ("req-abc", 0):
           status == 200 and body.get("id") == rid and res.get("isError") is True
           and res["content"][0]["text"] == "Forbidden: your DocuSeal role does not allow this.", f"{status} {body}")
 
+# Staff links open the internal admin host (STARK_ADMIN_URL in tests/k8s_pod.py), not the public one.
+o, made = mcpx("m1", "create_template", {"name": "Admin host edit link"})
+check("mcp: create_template's edit_url is on the admin host",
+      o == "ok" and (made or {}).get("edit_url") == f"https://admin.stark-test.example/templates/{(made or {}).get('id')}/edit", f"{o} {made}")
+
 failed = [r for r in results if not r[0]]
 print(f"\n{len(results) - len(failed)}/{len(results)} passed")
 sys.exit(len(failed))
