@@ -145,6 +145,8 @@ s, out = call.call('tm', template_id: t.id, url: url.call('clean.pdf'), document
 check('a document_index out of range is an error', out == 'document_index must be 0..1', out)
 s, out = call.call('tm', template_id: t.id, url: 'http://pdf.stark-test.example/clean.pdf')
 check('a plain-http url is refused by the upstream download check', out.to_s.include?('Only HTTPS is allowed'), out)
+s, out = call.call('tm', template_id: t.id, url: 'https://unreachable.invalid/clean.pdf')
+check('an unreachable host is a tool error, not an HTTP 500', s == 200 && out.to_s.start_with?('Error loading'), "#{s} #{out}")
 check('none of the refusals changed the template', [t.reload.schema, t.fields, t.documents.count] == snapshot)
 
 puts "REPLACE=#{$failed}"
