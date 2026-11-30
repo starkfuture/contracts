@@ -54,13 +54,23 @@ module Mcp
                                  'fields sit on page numbers, so the page count must stay the same.')
       end
 
-      template.schema[index] = item.except('google_drive_file_id', 'dynamic').merge(
-        'attachment_uuid' => document.uuid, 'name' => mcp_params['document_name'].presence || item['name']
-      )
-      template.fields.each do |field|
-        (field['areas'] || []).each { |a| a['attachment_uuid'] = document.uuid if a['attachment_uuid'] == old.uuid }
+      # Locked and re-read: a save made meanwhile (another replace) is built on, not overwritten.
+      replaced = template.with_lock do
+        item = template.schema[index]
+        next false unless item && item['attachment_uuid'] == old.uuid
+
+        template.schema[index] = item.except('google_drive_file_id', 'dynamic').merge(
+          'attachment_uuid' => document.uuid, 'name' => mcp_params['document_name'].presence || item['name']
+        )
+        template.fields.each do |field|
+          (field['areas'] || []).each { |a| a['attachment_uuid'] = document.uuid if a['attachment_uuid'] == old.uuid }
+        end
+        template.save!
       end
-      template.save!
+      unless replaced
+        document.destroy
+        return render_tool_error('The template changed while the file was being processed; try again.')
+      end
 
       WebhookUrls.enqueue_events(template, 'template.updated')
 
