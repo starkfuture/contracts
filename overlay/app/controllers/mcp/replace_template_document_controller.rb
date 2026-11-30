@@ -9,14 +9,14 @@ module Mcp
     SCHEMA = {
       name: 'replace_template_document',
       title: 'Replace Template Document',
-      description: 'Replace the file of one document in a template with a new version (PDF or DOCX at an HTTPS ' \
-                   'URL), keeping every field where it is. The new file must have the same number of pages. ' \
-                   'The document keeps its name unless document_name is given. Whoever may edit the template.',
+      description: 'Replace the file of one document in a template with a new version (a PDF, DOCX or image at ' \
+                   'an HTTPS URL), keeping every field where it is. The new file must have the same number of ' \
+                   'pages. The document keeps its name unless document_name is given. Whoever may edit the template.',
       inputSchema: {
         type: 'object',
         properties: {
           template_id: { type: 'integer', description: 'Template identifier' },
-          url: { type: 'string', description: 'HTTPS URL of the new PDF or DOCX file' },
+          url: { type: 'string', description: 'HTTPS URL of the new PDF, DOCX or image (as the web Replace)' },
           document_index: { type: 'integer', description: 'Which document of the template, from 0 (default 0)' },
           document_name: { type: 'string', description: 'New document name (default: keep the current one)' }
         },
@@ -24,6 +24,9 @@ module Mcp
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
     }.freeze
+
+    ONE_FILE = 'The file must be one document (PDF, DOCX or image), not a ZIP.'
+    ZIP_TYPES = [Templates::CreateAttachments::ZIP_CONTENT_TYPE, Templates::CreateAttachments::X_ZIP_CONTENT_TYPE].freeze
 
     # rubocop:disable-next Metrics/AbcSize, Metrics/MethodLength
     def call
@@ -45,7 +48,7 @@ module Mcp
 
       if document.nil? || pages != new_pages
         documents.each(&:destroy) # their blobs and previews go with them (purge_later)
-        return render_tool_error('The file must be one PDF or DOCX document.') unless document
+        return render_tool_error(ONE_FILE) unless document
 
         return render_tool_error("Forbidden: the new file has #{new_pages} pages and the document has #{pages}; " \
                                  'fields sit on page numbers, so the page count must stay the same.')
@@ -81,8 +84,11 @@ module Mcp
       tempfile.rewind
 
       filename = File.basename(URI.decode_www_form_component(url))
-      # With the name, a DOCX is a DOCX and not the ZIP it is made of.
-      ActionDispatch::Http::UploadedFile.new(tempfile:, filename:, type: Marcel::MimeType.for(tempfile, name: filename))
+      # With the name, a DOCX is a DOCX and not the ZIP it is made of. A ZIP holds any number of documents.
+      type = Marcel::MimeType.for(tempfile, name: filename)
+      raise Templates::CreateAttachments::InvalidFileType, ONE_FILE if type.in?(ZIP_TYPES)
+
+      ActionDispatch::Http::UploadedFile.new(tempfile:, filename:, type:)
     end
   end
 end
