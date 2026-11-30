@@ -181,6 +181,10 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
   Google sign-in is held to the company domain.
 - Members can create templates from a URL through the MCP server; upstream blocks internal
   addresses on that download.
+- Replacing a template's document through the MCP server downloads its URL the same way. That check
+  refuses plain http and localhost names, but not a public name that resolves to an internal address.
+- A template open in the web editor while its document is replaced through the MCP server still holds
+  the old file: saving that tab points the document back at it. Reload the editor after a replace.
 - Google sign-in does not ask for DocuSeal's own two-factor code: the company Google account's
   own sign-in rules (2-step verification) apply instead.
 - Only amd64 is tested; the arm64 image is the same files on upstream's arm64 base.

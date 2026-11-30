@@ -21,8 +21,14 @@ def pdf(pages, signature: nil)
   io.string
 end
 
+two = Zip::OutputStream.write_buffer do |zip|
+  %w[a.pdf b.pdf].each do |name|
+    zip.put_next_entry(name)
+    zip.write(pdf(2))
+  end
+end
 FILES = { 'signed.pdf' => pdf(2, signature: 'Jane Signer'), 'clean.pdf' => pdf(2), 'one.pdf' => pdf(1),
-          'annex.pdf' => pdf(1) }.freeze
+          'annex.pdf' => pdf(1), 'two.zip' => two.string }.freeze
 DownloadUtils.singleton_class.prepend(Module.new do
   def call(url, validate: false)
     uri = URI(url)
@@ -132,6 +138,9 @@ s, out = call.call('tm', template_id: t.id, url: url.call('one.pdf'))
 check('a different page count is refused as Forbidden, nothing changed, the new file not kept',
       s == 200 && out.to_s.start_with?('Forbidden: the new file has 1 pages and the document has 2') &&
       [t.reload.schema, t.fields, t.documents.count] == snapshot, "#{out} #{t.documents.count} vs #{snapshot[2]}")
+s, out = call.call('tm', template_id: t.id, url: url.call('two.zip'))
+check('a ZIP of two documents is refused and neither is kept',
+      out == 'The file must be one PDF or DOCX document.' && t.reload.documents.count == snapshot[2], "#{out} #{t.documents.count}")
 s, out = call.call('tm', template_id: t.id, url: url.call('clean.pdf'), document_index: 2)
 check('a document_index out of range is an error', out == 'document_index must be 0..1', out)
 s, out = call.call('tm', template_id: t.id, url: 'http://pdf.stark-test.example/clean.pdf')
