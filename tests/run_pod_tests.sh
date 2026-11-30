@@ -26,6 +26,11 @@ PROBE=$($K exec docuseal-stark-test -c docuseal -- sh -c 'cd /app && bin/rails r
 if python3 -c "import json,sys; p=json.loads(sys.argv[1]); sys.exit(0 if p['member_bcc_kept']==0 and p['admin_bcc_kept']==1 and p.get('admin_bcc_survives_member_save') and p.get('member_change_put_back') and p.get('linked_shared_member')==0 and p.get('linked_shared_template_manager')==0 and p.get('linked_shared_admin')==1 and p.get('stark_email_layout') and p.get('google_new_user_role')=='member' and p.get('mcp_invite_email') and p.get('invitation_mentions_google') and all(len(p.get(k) or {}) == 9 and all(p[k].values()) for k in ('admin_links', 'admin_links_unset')) else 1)" "$PROBE" 2>/dev/null; then
   echo "PASS probe: contract BCC admin-only and survives other saves; linked-account templates admin-only; Google user is a member; MCP invite emailed; staff links on the admin host, signer links on APP_URL, upstream links when unset  [$PROBE]"; else
   echo "FAIL probe: contract BCC / linked-account templates / staff links  [$PROBE]"; [ -n "$PROBE" ] || tail -20 "$OUT/probe.log"; MATRIX=$((MATRIX + 1)); fi
+$K cp "$D/tests/replace.rb" docuseal-stark-test:/tmp/replace.rb -c docuseal >/dev/null
+$K exec docuseal-stark-test -c docuseal -- sh -c 'cd /app && bin/rails runner /tmp/replace.rb 2>&1' > "$OUT/replace.log"
+grep -E '^(PASS|FAIL) ' "$OUT/replace.log"
+REPLACE=$(sed -n 's/^REPLACE=//p' "$OUT/replace.log")
+[ "$REPLACE" = 0 ] || { echo "FAIL replace: ${REPLACE:-did not finish}"; [ -n "$REPLACE" ] || tail -20 "$OUT/replace.log"; MATRIX=$((MATRIX + 1)); }
 $K cp "$D/tests/routes.rb" docuseal-stark-test:/tmp/routes.rb -c docuseal >/dev/null
 $K exec docuseal-stark-test -c docuseal -- sh -c 'cd /app && bin/rails runner /tmp/routes.rb 2>/dev/null' > "$OUT/routes.txt"
 if diff -u "$D/tests/routes.txt" "$OUT/routes.txt"; then echo "PASS routes: identical to the reviewed snapshot"; ROUTES=0; else echo "FAIL routes: changed, review each new endpoint then update tests/routes.txt"; ROUTES=1; fi

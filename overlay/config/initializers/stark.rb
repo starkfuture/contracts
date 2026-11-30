@@ -33,8 +33,8 @@ Rails.application.config.to_prepare do
   User.include(Stark::UserGuard) unless User < Stark::UserGuard
 
   # Staff links on the admin host (Stark::AdminLinks): the invitation, Devise's password emails, the
-  # MCP create_template edit link, and the completed/declined emails to the sender.
-  [UserMailer, Devise::Mailer, Mcp::CreateTemplateController].each do |klass|
+  # MCP edit links (create_template, replace_template_document), and the completed/declined emails to the sender.
+  [UserMailer, Devise::Mailer, Mcp::CreateTemplateController, Mcp::ReplaceTemplateDocumentController].each do |klass|
     klass.prepend(Stark::AdminLinks) unless klass < Stark::AdminLinks
   end
   SubmitterMailer.prepend(Stark::AdminLinks::SenderEmails) unless SubmitterMailer < Stark::AdminLinks::SenderEmails
