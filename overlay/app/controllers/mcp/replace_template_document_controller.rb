@@ -80,6 +80,8 @@ module Mcp
       render_tool_error(e.message)
     rescue Templates::CreateAttachments::PdfEncrypted
       render_tool_error('PDF encrypted')
+    rescue Pdfium::PdfiumError # opened before anything is stored
+      render_tool_error('The file is not a readable PDF.')
     end
 
     private
@@ -93,7 +95,7 @@ module Mcp
       tempfile.write(DownloadUtils.call(url, validate: true).body)
       tempfile.rewind
 
-      filename = File.basename(URI.decode_www_form_component(url))
+      filename = File.basename(URI.decode_www_form_component(url.split(/[?#]/).first)) # signed links carry a query
       # With the name, a DOCX is a DOCX and not the ZIP it is made of. A ZIP holds any number of documents.
       type = Marcel::MimeType.for(tempfile, name: filename)
       raise Templates::CreateAttachments::InvalidFileType, ONE_FILE if type.in?(ZIP_TYPES)

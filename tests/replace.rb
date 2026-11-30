@@ -28,7 +28,7 @@ two = Zip::OutputStream.write_buffer do |zip|
   end
 end
 FILES = { 'signed.pdf' => pdf(2, signature: 'Jane Signer'), 'clean.pdf' => pdf(2), 'one.pdf' => pdf(1),
-          'annex.pdf' => pdf(1), 'two.zip' => two.string }.freeze
+          'annex.pdf' => pdf(1), 'two.zip' => two.string, 'broken.pdf' => pdf(2)[0, 200] }.freeze
 DownloadUtils.singleton_class.prepend(Module.new do
   def call(url, validate: false)
     uri = URI(url)
@@ -108,7 +108,7 @@ t = template_for(account, users['tm'])
 before = t.reload.fields.deep_dup
 old_uuid = t.schema[0]['attachment_uuid']
 annex_uuid = t.schema[1]['attachment_uuid']
-s, out = call.call('tm', template_id: t.id, url: url.call('clean.pdf'))
+s, out = call.call('tm', template_id: t.id, url: "#{url.call('clean.pdf')}?X-Amz-Signature=abc") # a signed link
 t.reload
 new_doc = t.documents.find_by(uuid: t.schema[0]['attachment_uuid'])
 check('answers id, kept name, page count and an admin-host edit_url',
@@ -140,11 +140,14 @@ check('a different page count is refused as Forbidden, nothing changed, the new 
       [t.reload.schema, t.fields, t.documents.count] == snapshot, "#{out} #{t.documents.count} vs #{snapshot[2]}")
 s, out = call.call('tm', template_id: t.id, url: url.call('two.zip'))
 check('a ZIP of two documents is refused and neither is kept',
-      out == 'The file must be one document (PDF, DOCX or image), not a ZIP.' &&t.reload.documents.count == snapshot[2], "#{out} #{t.documents.count}")
+      s == 200 && out == 'The file must be one document (PDF, DOCX or image), not a ZIP.' && t.reload.documents.count == snapshot[2], "#{out} #{t.documents.count}")
 s, out = call.call('tm', template_id: t.id, url: url.call('clean.pdf'), document_index: 2)
 check('a document_index out of range is an error', out == 'document_index must be 0..1', out)
 s, out = call.call('tm', template_id: t.id, url: 'http://pdf.stark-test.example/clean.pdf')
 check('a plain-http url is refused by the upstream download check', out.to_s.include?('Only HTTPS is allowed'), out)
+s, out = call.call('tm', template_id: t.id, url: url.call('broken.pdf'))
+check('a truncated PDF is a tool error and nothing is kept',
+      s == 200 && out == 'The file is not a readable PDF.' && t.reload.documents.count == snapshot[2], "#{s} #{out}")
 s, out = call.call('tm', template_id: t.id, url: 'https://unreachable.invalid/clean.pdf')
 check('an unreachable host is a tool error, not an HTTP 500', s == 200 && out.to_s.start_with?('Error loading'), "#{s} #{out}")
 s, out = call.call('tm', template_id: t.id, url: 'https://example.com:abc/clean.pdf')
