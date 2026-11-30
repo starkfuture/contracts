@@ -34,9 +34,15 @@ DocuSeal, unchanged.
   call the same way, naming the setting: it is a decision an admin took, not a broken connection,
   and signing in again would not change it. (claude.ai presents any HTTP 403 as "blocked by a
   firewall", which members would otherwise see on every refusal.)
-- MCP results carry no links into the admin web app: the server only knows the public host, where
-  those pages do not open. A contract is followed with get_document.
-  **Open gap:** create_template still returns an `edit_url` on the public host.
+- MCP results carry no links into the admin web app, except create_template's `edit_url`, which
+  opens on the admin host. A contract is followed with get_document.
+- Staff and signers use different hosts: signers the public one (`APP_URL`), staff the internal admin
+  app (Stark network or VPN). Every link written for staff opens the admin host: the invitation, the
+  password reset, the signed and declined emails to the sender, `{submission.link}` in any email text,
+  and the MCP `edit_url`. Every link written for signers (signing, signed copy, `{documents.link}`)
+  stays on the public host, where admin pages do not open and signer pages must.
+- Staff sign in with Google, so the invitation says so and links to the sign-in page; setting a
+  password stays possible from the same email.
 - People sign in with their company Google account. A company address with no DocuSeal user yet gets
   one as a member; an admin raises the role. Archived users stay out. Accounts outside the company
   domain are refused, even inside a company Google Workspace. Password sign-in keeps working
@@ -62,7 +68,8 @@ mirrored in ECR, pinned by digest in `UPSTREAM` and passed to the `Dockerfile` a
   template preferences form (`templates_preferences_controller.rb`), the contract model
   (`submission.rb`: preferences stored as JSON with string keys, which the BCC guard relies on), and
   what the Stark MCP tools mirror: the MCP base controller (token, MCP switch, Forbidden), the web resend
-  and the API's contract show and archive. Any
+  and the API's contract show and archive; and the emails and controllers whose links Stark moves to
+  the admin host, with their views. Any
   upstream change in them stops the build for a human re-read. Because every patched file is
   pinned whole, a patch can only fail after its pin already has; the pin is the tripwire.
   The test pod also checks the image's own copies against PINS, so the image provably holds the
@@ -89,6 +96,7 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
 | 0013 | `app/controllers/mcp/send_documents_controller.rb` | Send without email (returns the signing links), signing order, invitation text, editable prefill. |
 | 0014 | `app/controllers/mcp/mcp_base_controller.rb` | The MCP server also accepts tokens from the Claude sign-in, and its 401 says where to sign in. Refusals (a role, a Stark guard, MCP turned off) answer as tool errors, not HTTP 403. |
 | 0015 | `app/controllers/mcp/search_documents_controller.rb` | No link to the contract's admin page (it would point at the public host). |
+| 0016 | `lib/replace_email_variables.rb` | `{submission.link}` (an admin page) opens on the admin host. |
 
 | Stark file | What |
 |---|---|
@@ -99,6 +107,8 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
 | `config/locales/stark.en.yml` | Role names in the users list. |
 | `lib/stark.rb` | The source URL for the "Source" link. |
 | `lib/stark/google.rb`, `app/controllers/stark/google_sessions_controller.rb`, `app/views/stark/_google_sign_in.html.erb` | Sign in with Google (OpenID Connect code flow, ID token signature checked against Google's keys with the `jwt` gem DocuSeal already ships). |
+| `lib/stark/admin_links.rb` (wired in `config/initializers/stark.rb`) | Staff links on the admin host: whole mailers or controllers whose links are all for staff, and only the sender's emails of the signer mailer. |
+| `app/views/user_mailer/invitation_email.html.erb` | The invitation: Sign in with Google, or set a password (replaces upstream's file, pinned). |
 | `app/views/layouts/mailer.html.erb` | The Stark email layout (replaces upstream's whole file, which is pinned so an upgrade shows its changes). Email texts stay in Settings → Personalization. |
 | `lib/stark/current.rb`, `config/initializers/stark.rb` | Who is acting in this request; the share route. |
 | `app/controllers/stark/template_visibility_controller.rb`, `app/views/stark/` | Share with company / make private. |
@@ -107,6 +117,13 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
 | `app/controllers/mcp/` | The Stark MCP tools. Each asks the permission question its web or API counterpart asks. |
 
 ## Traps
+
+- `EMAIL_HOST` (upstream) is no way to reach the admin host: it also moves signers' links.
+- Personalization texts are not code: a link typed into one keeps its host. Point staff at a
+  contract with `{submission.link}`, never a typed address.
+- A new upstream email to staff, or a new link in one, gets the public host until it is added to
+  `Stark::AdminLinks`. The mailers that write to staff and their staff views are pinned for that
+  re-read; the other mailers, the signer views and Devise's own views are not.
 
 - Every rule in `lib/stark/ability.rb` must be a hash condition. CanCan turns those into SQL for
   lists, search, exports, API indexes and MCP tools; a block-only rule is ignored there.
@@ -187,6 +204,9 @@ Google sign-in is off unless both are set (Google Cloud OAuth client; redirect U
 - `STARK_GOOGLE_AUTH_URL`, `_TOKEN_URL`, `_JWKS_URL`: tests only (`tests/google_stub.rb`). Never set
   them in a real environment: they decide whose tokens are trusted.
 - `STARK_SOURCE_URL`: the "Source" link (default this repository).
+- `STARK_ADMIN_URL`: the internal admin host staff links open (see Intent). Unset, they stay on
+  `APP_URL` as upstream, which at Stark is the public host where they do not open. A full URL with
+  its scheme (`https://...`).
 
 The Claude sign-in uses the same Google client and is off with it. Everything it says and redirects
 to is on the public host (`APP_URL`), never the host a request arrived on, because claude.ai reaches
@@ -221,12 +241,14 @@ replaces the callback addresses clients may register (default claude.ai's and cl
 CI (`check.yml`) checks the pins and patches and parses every Ruby file on every PR. The permission
 tests need a running DocuSeal: `tests/` runs the real image with `build/app` and a throwaway
 Postgres (the image staging's own database runs) on a pod in a dynamic sandbox namespace, seeds one
-admin, one template manager and two members, and checks 138 allowed and denied cases over the API,
+admin, one template manager and two members, and checks 144 allowed and denied cases over the API,
 web pages and the built-in MCP server (every tool, every role, another sender's contract, an account
 with MCP off), 19 Google sign-in cases against a stand-in Google that signs
 tokens with its own key (good, forged, expired, wrong app, wrong issuer, outside domain, unverified,
 company address outside the Workspace, replayed, tampered state, archived user, new user), a probe in the pod (contract BCC kept from non-admins and
-through signing; linked-account templates admin-only; the email layout; a Google-created user is a member; the MCP invitation email),
+through signing; linked-account templates admin-only; the email layout; a Google-created user is a member; the MCP invitation email; every staff
+email and link on the admin host and every signer one on the public host, then all on the public host
+with `STARK_ADMIN_URL` unset),
 the Claude sign-in as claude.ai does it (`tests/mcp_oauth.py`: discovery, registration allowed and
 refused, PKCE, code reuse, redirect mismatch, expiry, refresh rotation and reuse, the same refusals as
 the web sign-in, the confirmation from another browser, no web session made, a member's token seeing

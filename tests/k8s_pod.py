@@ -52,6 +52,7 @@ pod = {
             {"name": "docuseal", "image": IMAGE, "command": ["sh", "-c", start_app],
              "env": [{"name": "SECRET_KEY_BASE", "value": secrets.token_hex(64)},
                      {"name": "FORCE_SSL", "value": "false"},
+                     {"name": "STARK_ADMIN_URL", "value": "https://admin.stark-test.example"},  # tests/matrix.py, probe.rb
                      {"name": "WORKDIR", "value": "/data/docuseal"},
                      {"name": "DATABASE_URL", "value": "postgresql://postgres@127.0.0.1:5432/postgres"}] +
                     [{"name": f"STARK_GOOGLE_{k}", "value": v} for k, v in {

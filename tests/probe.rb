@@ -39,4 +39,56 @@ result[:stark_email_layout] = html.to_s.include?('Stark Future')
 result[:google_new_user_role] = User.find_by(email: 'newbie@stark-test.example')&.role
 # The MCP invite_user tool sends upstream's invitation email (tests/matrix.py invites this address).
 result[:mcp_invite_email] = EmailEvent.exists?(tag: 'user_invitation', email: 'invited@stark-test.example')
+
+# Staff links open the admin host (STARK_ADMIN_URL, set on the test pod); signer links stay on APP_URL.
+# Unset, every link is upstream's, on APP_URL. Everything rendered here is rolled back.
+admin = ENV.fetch('STARK_ADMIN_URL').chomp('/')
+app = Rails.application.routes.url_helpers.root_url(**Docuseal.default_url_options).chomp('/')
+done = Submitter.where.not(completed_at: nil).first
+page = ->(mail) { CGI.unescapeHTML((mail.html_part || mail).body.decoded) }
+render_links = lambda do
+  out = nil
+  ActiveRecord::Base.transaction do
+    staff = ours.users.find_by!(role: User::MEMBER_ROLE)
+    SubmissionEvent.create!(submitter: done, event_type: :decline_form, data: { reason: 'probe' })
+    mcp = Mcp::CreateTemplateController.new.send(:default_url_options)
+    out = {
+      invitation: page.call(UserMailer.invitation_email(staff).message),
+      reset_password: page.call(Devise::Mailer.reset_password_instructions(staff, 'probe-token').message),
+      completed_to_sender: page.call(SubmitterMailer.completed_email(done, staff).message),
+      declined_to_sender: page.call(SubmitterMailer.declined_email(done, staff).message),
+      submission_link_variable: ReplaceEmailVariables.call('{submission.link}', submitter: done),
+      mcp_edit_url: Rails.application.routes.url_helpers.edit_template_url(1, **mcp),
+      signer_invitation: page.call(SubmitterMailer.invitation_email(done).message),
+      signer_copy: page.call(SubmitterMailer.documents_copy_email(done, sig: true).message),
+      signer_documents_link_variable: ReplaceEmailVariables.call('{documents.link}', submitter: done)
+    }
+    raise ActiveRecord::Rollback
+  end
+  out
+end
+# staff: where staff links must point. Each must hold its links and none on the other host.
+check_links = lambda do |out, staff|
+  want = {
+    invitation: ["#{staff}/invitation?reset_password_token=", "#{staff}/sign_in"],
+    reset_password: ["#{staff}/password/edit?reset_password_token=probe-token"],
+    completed_to_sender: ["#{staff}/submissions/#{done.submission_id}"],
+    declined_to_sender: ["#{staff}/submissions/#{done.submission_id}"],
+    submission_link_variable: ["#{staff}/submissions/#{done.submission_id}"],
+    mcp_edit_url: ["#{staff}/templates/1/edit"],
+    signer_invitation: ["#{app}/s/#{done.slug}"],
+    signer_copy: ["#{app}/e/#{done.submission.slug}"],
+    signer_documents_link_variable: ["#{app}/e/#{done.submission.slug}"]
+  }
+  want.to_h do |key, musts|
+    other = staff == admin && !key.start_with?('signer') ? app : admin
+    [key, musts.all? { |m| out[key].include?(m) } && !out[key].include?("#{other}/")]
+  end
+end
+with_admin = render_links.call
+result[:admin_links] = check_links.call(with_admin, admin)
+result[:invitation_mentions_google] = with_admin[:invitation].include?('Sign in with Google')
+ENV.delete('STARK_ADMIN_URL')
+result[:admin_links_unset] = check_links.call(render_links.call, app)
+ENV['STARK_ADMIN_URL'] = admin
 puts "PROBE=#{JSON.generate(result)}"
