@@ -386,7 +386,7 @@ tools_req = urllib.request.Request(BASE + "/mcp", method="POST", headers={"Autho
 listed = {t["name"]: t for t in json.loads(urllib.request.urlopen(tools_req, timeout=30).read())["result"]["tools"]}
 want_tools = {"search_templates", "load_template", "create_template", "send_documents", "search_documents",
               "get_document", "archive_document", "resend_invitation", "share_template", "list_users",
-              "set_user_role", "invite_user"}
+              "set_user_role", "invite_user", "replace_template_document"}
 check("mcp: tools/list has every tool, each with a schema and annotations",
       set(listed) == want_tools and all(t.get("inputSchema") and "readOnlyHint" in t.get("annotations", {}) for t in listed.values()),
       sorted(listed))
@@ -494,6 +494,19 @@ check("mcp: template manager shares a template, members then see it",
       o == "ok" and T["t_m1"] in ids(api("m2", "GET", "/templates")[1]), o)
 o, _ = mcpx("admin", "share_template", {"template_id": T["t_m1"], "shared": False})
 check("mcp: admin makes it private again", o == "ok" and T["t_m1"] not in ids(api("m2", "GET", "/templates")[1]), o)
+
+# replace_template_document: whoever may edit the template, as the web editor's Replace. Refused before any
+# download; the real replace on files is tests/replace.rb (in the pod).
+o, why = mcpx("m1", "replace_template_document", {"template_id": T["t_shared"], "url": "https://example.com/x.pdf"})
+check("mcp: member cannot replace a document of the shared template", o == "Forbidden", why)
+o, _ = mcpx("m2", "replace_template_document", {"template_id": T["t_m1"], "url": "https://example.com/x.pdf"})
+check("mcp: member cannot replace in a template it cannot see", o == "Not found", o)
+o, _ = mcpx("tm", "replace_template_document", {"template_id": T["t_shared"], "url": "http://example.com/x.pdf"})
+check("mcp: template manager gets past authorization (plain http then refused by the download check)",
+      o.startswith("error:") and "Only HTTPS" in o, o)
+o, _ = mcpx("m1", "replace_template_document", {"template_id": T["t_m1"], "url": "https://example.com/x.pdf"})
+check("mcp: member gets past authorization on its own template (which has no document yet)",
+      o == "error: This template has no document to replace.", o)
 
 # Users: admin only.
 for who in ("m1", "tm"):

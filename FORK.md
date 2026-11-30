@@ -34,8 +34,14 @@ DocuSeal, unchanged.
   call the same way, naming the setting: it is a decision an admin took, not a broken connection,
   and signing in again would not change it. (claude.ai presents any HTTP 403 as "blocked by a
   firewall", which members would otherwise see on every refusal.)
-- MCP results carry no links into the admin web app, except create_template's `edit_url`, which
-  opens on the admin host. A contract is followed with get_document.
+- Replacing a template's document (a new version of the contract text) is done through the MCP server
+  too, because Claude is where people work and the web's Replace button is not. Whoever may edit the
+  template may replace its document, as on the web. Every field keeps its place, so the new file must
+  have the same number of pages; a different count is refused rather than leaving fields on the wrong
+  page. The document keeps its name unless a new one is given: the name names every signed file, and
+  the web button silently renamed it after the uploaded file.
+- MCP results carry no links into the admin web app, except the `edit_url` of create_template and
+  replace_template_document, which opens on the admin host. A contract is followed with get_document.
 - Staff and signers use different hosts: signers the public one (`APP_URL`), staff the internal admin
   app (Stark network or VPN). Every link written for staff opens the admin host: the invitation, the
   password reset, the signed and declined emails to the sender, `{submission.link}` in any email text,
@@ -175,6 +181,10 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
   Google sign-in is held to the company domain.
 - Members can create templates from a URL through the MCP server; upstream blocks internal
   addresses on that download.
+- Replacing a template's document through the MCP server downloads its URL the same way. That check
+  refuses plain http and localhost names, but not a public name that resolves to an internal address.
+- A template open in the web editor while its document is replaced through the MCP server still holds
+  the old file: saving that tab points the document back at it. Reload the editor after a replace.
 - Google sign-in does not ask for DocuSeal's own two-factor code: the company Google account's
   own sign-in rules (2-step verification) apply instead.
 - Only amd64 is tested; the arm64 image is the same files on upstream's arm64 base.
@@ -241,14 +251,14 @@ replaces the callback addresses clients may register (default claude.ai's and cl
 CI (`check.yml`) checks the pins and patches and parses every Ruby file on every PR. The permission
 tests need a running DocuSeal: `tests/` runs the real image with `build/app` and a throwaway
 Postgres (the image staging's own database runs) on a pod in a dynamic sandbox namespace, seeds one
-admin, one template manager and two members, and checks 144 allowed and denied cases over the API,
+admin, one template manager and two members, and checks 148 allowed and denied cases over the API,
 web pages and the built-in MCP server (every tool, every role, another sender's contract, an account
 with MCP off), 19 Google sign-in cases against a stand-in Google that signs
 tokens with its own key (good, forged, expired, wrong app, wrong issuer, outside domain, unverified,
 company address outside the Workspace, replayed, tampered state, archived user, new user), a probe in the pod (contract BCC kept from non-admins and
 through signing; linked-account templates admin-only; the email layout; a Google-created user is a member; the MCP invitation email; every staff
 email and link on the admin host and every signer one on the public host, then all on the public host
-with `STARK_ADMIN_URL` unset),
+with `STARK_ADMIN_URL` unset), the template document replace on real files (`tests/replace.rb`: fields and their places kept, name kept, a page-count change refused),
 the Claude sign-in as claude.ai does it (`tests/mcp_oauth.py`: discovery, registration allowed and
 refused, PKCE, code reuse, redirect mismatch, expiry, refresh rotation and reuse, the same refusals as
 the web sign-in, the confirmation from another browser, no web session made, a member's token seeing
