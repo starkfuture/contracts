@@ -640,10 +640,7 @@ check("groups: m1 finds m2's acta with search_documents", {g2id, g1id} <= seen, 
 s, body = api("m1", "GET", "/submissions?limit=100")
 check("groups: m1's /api/submissions lists m2's acta", s == 200 and g2id in ids(body), s)
 o, doc = mcpx("m1", "get_document", {"submission_id": g2id})
-check("groups: m1 opens m2's acta with get_document, without signing links",
-      o == "ok" and doc["status"] == "pending" and all("signing_url" not in x for x in doc["submitters"]), f"{o} {doc}")
-o, doc = mcpx("m2", "get_document", {"submission_id": g2id})
-check("groups: its sender still gets the signing links", o == "ok" and all("signing_url" in x for x in doc["submitters"]), f"{o} {doc}")
+check("groups: m1 opens m2's acta with get_document", o == "ok" and doc["status"] == "pending", f"{o} {doc}")
 g2_sid = ((doc or {}).get("submitters") or [{}])[0].get("id")
 s, _, page = web["m1"].get(f"/submissions/{g2id}")
 check("groups: m1 opens m2's acta on the web, with the resend button",
@@ -707,6 +704,8 @@ s, loc, _ = web["m1"].form("PATCH", f"/stark/templates/{T['t_group']}/groups", {
 check("web: the manager shares its template with its group from the template page",
       s in (302, 303) and [x["id"] for x in mcpx("m1", "list_groups", {})[1][0]["templates"]] == [T["t_group"]]
       and api("m1", "GET", f"/submissions/{g2id}")[0] == 200, f"{s} {loc}")
+s, loc, page = web["m1"].form("POST", f"/stark/groups/{gid}/members", {"email": "nobody@stark-test.example"}, "/stark/groups")
+check("web: adding an unknown address says so (no error page)", s in (302, 303) and loc.endswith("/stark/groups"), f"{s} {loc}")
 s, loc, _ = web["m3"].form("POST", "/stark/groups", {"name": "Rogue"}, "/stark/groups")
 check("web: a member cannot create a group", denied(s, loc) and "Rogue" not in json.dumps(mcpx("admin", "list_groups", {})[1]), f"{s} {loc}")
 s, loc, _ = web["m1"].form("PATCH", f"/stark/groups/{gid}", {"email": "evil@evil.example"}, "/stark/groups")

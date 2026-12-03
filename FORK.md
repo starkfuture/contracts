@@ -23,9 +23,8 @@ DocuSeal, unchanged.
   with any group; a group's manager shares the templates they wrote with the groups they manage.
 - A person sees a contract if they sent it, or if its template is shared right now with one of their
   groups. Every member may open it, download the signed PDF and audit log, and resend a signer's
-  invitation; only its sender and the group's managers archive it, and only its sender and admins delete
-  it. Group members never get a signer's signing link (the sender does), so nobody signs in another's
-  place. Access is worked out on every request: taken out of a group, a person stops seeing the others'
+  invitation; only its sender and the group's managers archive it (and so unarchive it), and only its
+  sender and admins delete it. Access is worked out on every request: taken out of a group, a person stops seeing the others'
   contracts at once and keeps the ones they sent; a template unshared from a group closes its contracts to
   that group.
 - A group's address receives a copy of every contract signed from a template shared with the group, as a
@@ -209,6 +208,9 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
 - A non-admin's contract carries no BCC of its own, so it follows the template's or account's BCC
   as it is when the contract completes: an admin changing it later also changes it for contracts
   still being signed.
+- Group members see the signing links of the contracts they can see (web copy-link buttons, the API's
+  signer `slug`, the export's link column, get_document), as their sender does: whoever has one can sign in
+  that signer's place. Hiding them would take a patch in each of those places.
 - The MCP server hands a sender their signers' signing links (on a send without email, and while
   following a contract), as the web's "copy link" does. Whoever is given a link can sign as that signer.
 - Resending an invitation is not rate-limited (upstream limits it only on its hosted service).

@@ -60,6 +60,9 @@ module Stark
 
     def load_group
       @group = Groups::Group.accessible_by(current_ability).find(params[:id])
+      # Every action asks its own question below; this one satisfies check_authorization on the paths
+      # that stop early (unknown email, nothing to change).
+      authorize!(:read, @group)
     end
 
     def done(saved, record, notice)
