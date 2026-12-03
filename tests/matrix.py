@@ -618,6 +618,10 @@ check("groups: an outsider cannot share into a group it cannot see", o == "Not f
 o, res = mcpx("m1", "share_template", {"template_id": T["t_group"], "groups": [gid]})
 check("groups: the manager shares its own template with its group",
       o == "ok" and [x["id"] for x in res["groups"]] == [gid] and res["shared"] is False, f"{o} {res}")
+o, res = mcpx("m1", "share_template", {"template_id": T["t_group"], "groups": [gid]})
+check("groups: sharing again changes nothing and answers the same", o == "ok" and [x["id"] for x in res["groups"]] == [gid], f"{o} {res}")
+o, _ = mcpx("m1", "add_group_member", {"group_id": gid, "email": m2_email})
+check("groups: adding an existing member again is a no-op", o == "ok", o)
 check("groups: m2 now sees the group template, m3 does not",
       T["t_group"] in ids(api("m2", "GET", "/templates?limit=100")[1]) and api("m3", "GET", f"/templates/{T['t_group']}")[0] == 403)
 data = mcp("m3", "search_templates", {"q": "Group"})

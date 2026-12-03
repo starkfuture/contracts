@@ -21,6 +21,7 @@ module Mcp
 
     def call
       group = Stark::Groups::Group.accessible_by(current_ability).find(mcp_params['group_id'])
+      authorize!(:read, group)
       membership = group.memberships.find_by!(user_id: mcp_params['user_id'])
       authorize!(:destroy, membership)
 

@@ -23,6 +23,8 @@ module Mcp
 
     def call
       group = Stark::Groups::Group.accessible_by(current_ability).find(mcp_params['group_id'])
+      # Each change asks its own question below; this one satisfies check_authorization on early answers.
+      authorize!(:read, group)
       role = mcp_params['role'].presence || Stark::Groups::MEMBER
       return render_tool_error("role must be one of #{Stark::Groups::ROLES.join(', ')}") unless role.in?(Stark::Groups::ROLES)
 

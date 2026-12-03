@@ -29,6 +29,8 @@ module Mcp
 
     def call
       template = Template.accessible_by(current_ability).find(mcp_params['template_id'])
+      # Each change asks its own question below; this one satisfies check_authorization when nothing changes.
+      authorize!(:read, template)
       shared, groups = mcp_params.values_at('shared', 'groups')
 
       return render_tool_error('Give shared, groups or both') if shared.nil? && groups.nil?
