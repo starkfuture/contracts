@@ -1,0 +1,12 @@
+--- a/app/controllers/submitters_send_email_controller.rb
++++ b/app/controllers/submitters_send_email_controller.rb
+@@ -4,7 +4,8 @@
+   load_and_authorize_resource :submitter
+ 
+   def create
+-    authorize!(:update, @submitter)
++    # Stark: resending is its own right, so group members can resend without being able to edit a signer.
++    authorize!(:resend, @submitter)
+ 
+     if Docuseal.multitenant? && SubmissionEvent.exists?(submitter: @submitter,
+                                                         event_type: 'send_email',

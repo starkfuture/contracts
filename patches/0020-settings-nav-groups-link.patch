@@ -1,0 +1,9 @@
+--- a/app/views/shared/_settings_nav_extra.html.erb
++++ b/app/views/shared/_settings_nav_extra.html.erb
+@@ -0,0 +1,6 @@
++<%# Stark: the groups page (Stark::GroupsController); everyone may read the groups they belong to. %>
++<% if can?(:read, Stark::Groups::Group) %>
++  <li>
++    <%= link_to 'Groups', stark_groups_path, class: 'text-base hover:bg-base-300', data: nav_link_data %>
++  </li>
++<% end %>

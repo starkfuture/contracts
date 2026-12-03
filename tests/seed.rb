@@ -13,7 +13,7 @@ end
 AccountConfig.find_or_create_by!(account:, key: AccountConfig::ENABLE_MCP_KEY) { |c| c.value = true }
 
 cast = {}
-{ 'admin' => 'admin', 'tm' => 'template_manager', 'm1' => 'member', 'm2' => 'member' }.each do |key, role|
+{ 'admin' => 'admin', 'tm' => 'template_manager', 'm1' => 'member', 'm2' => 'member', 'm3' => 'member' }.each do |key, role|
   email = "#{key}@stark-test.example"
   password = SecureRandom.base58(20)
   user = account.users.find_or_initialize_by(email:)
@@ -38,22 +38,27 @@ templates = {
   't_admin' => template_for(account, users['admin'], 'Admin private', shared: false),
   't_tm' => template_for(account, users['tm'], 'Manager private', shared: false),
   't_m1' => template_for(account, users['m1'], 'Member1 private', shared: false),
-  't_shared' => template_for(account, users['admin'], 'Company shared', shared: true)
+  't_shared' => template_for(account, users['admin'], 'Company shared', shared: true),
+  # Private to m1, later shared with a group m1 manages (tests/matrix.py "Groups").
+  't_group' => template_for(account, users['m1'], 'Group acta', shared: false)
 }
 
 # The shared template carries a one-page PDF with its field on it, so a contract made from it can be
 # completed and produce signed documents and an audit log (the MCP get_document checks).
-pdf = HexaPDF::Document.new
-pdf.pages.add
-file = Tempfile.new(['contract', '.pdf'], binmode: true)
-pdf.write(file)
-file.rewind
-upload = ActionDispatch::Http::UploadedFile.new(tempfile: file, filename: 'contract.pdf', type: 'application/pdf')
-shared = templates['t_shared']
-doc = Templates::CreateAttachments.call(shared, { files: [upload] }).first.first
-area = { 'attachment_uuid' => doc.uuid, 'page' => 0, 'x' => 0.1, 'y' => 0.1, 'w' => 0.3, 'h' => 0.05 }
-shared.update!(schema: [{ 'attachment_uuid' => doc.uuid, 'name' => 'contract' }],
-               fields: shared.fields.map { |f| f.merge('areas' => [area]) })
+def with_document(template)
+  pdf = HexaPDF::Document.new
+  pdf.pages.add
+  file = Tempfile.new(['contract', '.pdf'], binmode: true)
+  pdf.write(file)
+  file.rewind
+  upload = ActionDispatch::Http::UploadedFile.new(tempfile: file, filename: 'contract.pdf', type: 'application/pdf')
+  doc = Templates::CreateAttachments.call(template, { files: [upload] }).first.first
+  area = { 'attachment_uuid' => doc.uuid, 'page' => 0, 'x' => 0.1, 'y' => 0.1, 'w' => 0.3, 'h' => 0.05 }
+  template.update!(schema: [{ 'attachment_uuid' => doc.uuid, 'name' => 'contract' }],
+                   fields: template.fields.map { |f| f.merge('areas' => [area]) })
+end
+with_document(templates['t_shared'])
+with_document(templates['t_group'])
 
 # An account with MCP turned off: its token must be refused whatever the role.
 off = Account.create!(name: 'MCP off', timezone: 'UTC', locale: 'en-US')

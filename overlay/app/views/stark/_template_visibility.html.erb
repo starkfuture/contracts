@@ -9,5 +9,34 @@
                     method: :patch, params: { shared: !template.stark_shared? },
                     form: { class: 'inline' }, class: 'link text-sm' %>
     <% end %>
+    <% groups = template.stark_groups.order(:name).to_a %>
+    <% groups.each do |g| %>
+      <span class="badge badge-outline" title="Members of this group see every contract made from this template"><%= g.name %></span>
+    <% end %>
+    <%# Groups this person may add or remove here; groups they may not touch keep their state (hidden). %>
+    <% shares = template.stark_group_shares.to_a
+       readable = Stark::Groups::Group.accessible_by(current_ability).where(account_id: current_account.id).order(:name).to_a
+       editable = readable.select do |g|
+         share = shares.find { |s| s.group_id == g.id }
+         share ? can?(:destroy, share) : can?(:create, Stark::Groups::TemplateShare.new(template:, group: g))
+       end %>
+    <% if editable.any? %>
+      <details class="dropdown">
+        <summary class="link text-sm">Groups</summary>
+        <%= form_tag stark_template_groups_path(template), method: :patch, class: 'dropdown-content z-10 p-3 bg-base-100 shadow rounded-box w-64' do %>
+          <input type="hidden" name="group_ids[]" value="">
+          <% (groups - editable).each do |g| %>
+            <input type="hidden" name="group_ids[]" value="<%= g.id %>">
+          <% end %>
+          <% editable.each do |g| %>
+            <label class="flex gap-2 items-center py-1">
+              <input type="checkbox" name="group_ids[]" value="<%= g.id %>" class="checkbox checkbox-sm" <%= 'checked' if g.in?(groups) %>>
+              <%= g.name %>
+            </label>
+          <% end %>
+          <button class="btn btn-sm mt-2 w-full">Save</button>
+        <% end %>
+      </details>
+    <% end %>
   </span>
 <% end %>

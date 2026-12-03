@@ -6,14 +6,25 @@ module Stark
   # the account's. When anyone but an admin sets or changes it, the stored value is put back (none,
   # on a new contract), so the admin's choice applies. Any other save, signing included, leaves it
   # alone. Only for changes by a signed-in person (Stark::Current.user).
+  #
+  # Deleting a contract (not archiving it) stays with its sender and admins: a group's managers may
+  # destroy, which archives, but must not erase another person's contract.
   module SubmissionGuard
     extend ActiveSupport::Concern
 
     included do
       before_save :stark_keep_bcc
+      before_destroy :stark_guard_destroy, prepend: true
     end
 
     private
+
+    def stark_guard_destroy
+      user = Stark::Current.user or return
+      return if user.role == User::ADMIN_ROLE || created_by_user_id == user.id
+
+      raise CanCan::AccessDenied.new('Only its sender or an admin can delete a contract.', :destroy, self)
+    end
 
     def stark_keep_bcc
       user = Stark::Current.user or return

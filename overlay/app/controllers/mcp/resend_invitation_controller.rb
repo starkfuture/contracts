@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 module Mcp
-  # Stark: email a signer their signing link again, as the web "resend" (SubmittersSendEmailController).
+  # Stark: email a signer their signing link again, as the web "resend" (SubmittersSendEmailController):
+  # the sender, admins, and members of a group the contract's template is shared with.
   class ResendInvitationController < McpBaseController
     SCHEMA = {
       name: 'resend_invitation',
@@ -21,7 +22,8 @@ module Mcp
     def call
       submitter = Submitter.accessible_by(current_ability).find(mcp_params['submitter_id'])
 
-      authorize!(:update, submitter)
+      # Its own right (Stark::Ability): a group member may resend without being able to edit the signer.
+      authorize!(:resend, submitter)
 
       # The email job skips these silently; say so instead.
       return render_tool_error('Signer has already completed') if submitter.completed_at?
