@@ -10,6 +10,8 @@ DELETE /settings/esign esign_settings#destroy
 DELETE /settings/mcp/:id mcp_settings#destroy
 DELETE /settings/webhooks/:id webhook_settings#destroy
 DELETE /sign_out sessions#destroy
+DELETE /stark/groups/:id stark/groups#destroy
+DELETE /stark/groups/:id/members/:user_id stark/groups#remove_member
 DELETE /submissions/:id submissions#destroy
 DELETE /templates/:id templates#destroy
 DELETE /templates/:template_id/preferences templates_preferences#destroy
@@ -94,6 +96,7 @@ GET /settings/webhooks/:webhook_id/events/:id webhook_events#show
 GET /settings/webhooks/new webhook_settings#new
 GET /setup setup#index
 GET /sign_in sessions#new
+GET /stark/groups stark/groups#index
 GET /submissions submissions_dashboard#index
 GET /submissions/:id submissions#show
 GET /submissions/:id/:tab submissions#show
@@ -156,6 +159,8 @@ PATCH /settings/profile/update_app_url profile#update_app_url
 PATCH /settings/profile/update_contact profile#update_contact
 PATCH /settings/profile/update_password profile#update_password
 PATCH /settings/webhooks/:id webhook_settings#update
+PATCH /stark/groups/:id stark/groups#update
+PATCH /stark/templates/:template_id/groups stark/template_groups#update
 PATCH /stark/templates/:template_id/visibility stark/template_visibility#update
 PATCH /start_form_self/:id start_form_self#update
 PATCH /submit_form_email_2fa submit_form_email_2fas#update
@@ -207,6 +212,8 @@ POST /settings/webhooks/:webhook_id/events/:id/resend webhook_events#resend
 POST /settings/webhooks/:webhook_id/resend webhook_settings#resend
 POST /setup setup#create
 POST /sign_in sessions#create
+POST /stark/groups stark/groups#create
+POST /stark/groups/:id/members stark/groups#add_member
 POST /start_form_email_2fa_send start_form_email_2fa_send#create
 POST /submissions/:submission_id/resend_email submissions_resend_email#create
 POST /submissions/:submission_id/unarchive submissions_unarchive#create
