@@ -1,0 +1,16 @@
+--- a/app/jobs/process_submitter_completion_job.rb
++++ b/app/jobs/process_submitter_completion_job.rb
+@@ -142,6 +142,13 @@
+         end
+ 
+       enqueue_bcc_completed_emails(submitter, user, is_sent_to_user)
++      already_sent = build_bcc_addresses(submission).map(&:downcase) + [(user.email.downcase if is_sent_to_user)]
++    end
++
++    # Stark: a copy to each group the template is shared with (Stark::Groups), even for a contract sent
++    # without emails: it is the team's record, not a notification.
++    (Stark::Groups.copy_addresses(submission) - Array(already_sent)).each do |to|
++      SubmitterMailer.completed_email(submitter, user, to:).deliver_later!
+     end
+ 
+     enqueue_copy_emails(submitter, copy_email_configs) if is_copy_email_enabled

@@ -1,6 +1,6 @@
 --- a/lib/ability.rb
 +++ b/lib/ability.rb
-@@ -4,6 +4,12 @@
+@@ -4,6 +4,14 @@
    include CanCan::Ability
  
    def initialize(user)
@@ -9,6 +9,8 @@
 +
 +    # Stark: admins may share templates within the company (template_manager has it via :manage).
 +    can :share, Template, account_id: user.account_id
++    # Stark: admins manage every group, its members and what is shared with it.
++    Stark::Ability.admin(self, user)
 +
      can %i[read create update], Template, Abilities::TemplateConditions.collection(user) do |template|
        Abilities::TemplateConditions.entity(template, user:, ability: 'manage')

@@ -11,7 +11,25 @@ DocuSeal, unchanged.
 - **template_manager**: sees, creates, edits and shares every template. Contracts: only their own.
 - **admin**: everything, as upstream: every contract, every template, users and all settings.
 - Templates are private to their author until a template_manager or admin shares them.
-- Seeing a template never grants seeing other people's contracts made from it.
+- Seeing a template never grants seeing other people's contracts made from it, except through a group.
+- **Groups** let a team share the contracts of the templates it uses, without changing anyone's role. A
+  group has a name, DocuSeal users (each a member or a manager; a person can be in several groups) and,
+  optionally, an address. Admins create and delete groups, appoint managers and set the address; a group's
+  managers add and remove members. Groups live in DocuSeal; syncing them with Google groups is for later.
+- A template is private, shared with one or more groups, or shared with the company. Shared with the
+  company is as before: everyone may use it, and it opens nobody's contracts. Shared with a group: its
+  members may send it and see every contract made from it, whoever sent it, pending ones too. Editing it
+  stays with its author, template managers and admins. Template managers and admins share any template
+  with any group; a group's manager shares the templates they wrote with the groups they manage.
+- A person sees a contract if they sent it, or if its template is shared right now with one of their
+  groups. Every member may open it, download the signed PDF and audit log, and resend a signer's
+  invitation; only its sender and the group's managers archive it (and so unarchive it), and only its
+  sender and admins delete it. Access is worked out on every request: taken out of a group, a person stops seeing the others'
+  contracts at once and keeps the ones they sent; a template unshared from a group closes its contracts to
+  that group.
+- A group's address receives a copy of every contract signed from a template shared with the group, as a
+  template's BCC does but set once by an admin on the group. The copy goes out even when the contract was
+  sent without emails (it is the team's record), and on top of any template or account BCC.
 - Publishing (sharing a template with the company, or turning on a public signing link) needs
   template_manager or admin. A clone starts private and without a public link.
 - Only admins decide who receives a copy of every signed contract (a template's BCC, or a
@@ -103,6 +121,10 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
 | 0014 | `app/controllers/mcp/mcp_base_controller.rb` | The MCP server also accepts tokens from the Claude sign-in, and its 401 says where to sign in. Refusals (a role, a Stark guard, MCP turned off) answer as tool errors, not HTTP 403. |
 | 0015 | `app/controllers/mcp/search_documents_controller.rb` | No link to the contract's admin page (it would point at the public host). |
 | 0016 | `lib/replace_email_variables.rb` | `{submission.link}` (an admin page) opens on the admin host. |
+| 0017 | `app/controllers/submitters_send_email_controller.rb` | Resending an invitation asks `:resend`, a right group members have, instead of `:update`, which would let them edit a signer. |
+| 0018 | `app/views/submissions/show.html.erb` | The resend button asks the same `:resend`. |
+| 0019 | `app/jobs/process_submitter_completion_job.rb` | A copy of the signed contract to each group the template is shared with. |
+| 0020 | `app/views/shared/_settings_nav_extra.html.erb` | "Groups" in the settings menu (empty upstream). |
 
 | Stark file | What |
 |---|---|
@@ -121,6 +143,7 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
 | `db/migrate/…_stark_add_shared_to_templates.rb` | `templates.stark_shared`, false for every existing template. |
 | `lib/stark/mcp_oauth.rb`, `app/controllers/stark/mcp_oauth_controller.rb`, `db/migrate/…_stark_create_mcp_oauth.rb` | Claude sign-in for the MCP server (OAuth 2.1 as the MCP specification asks: discovery, client registration, PKCE, rotating refresh tokens). Identity comes from `Stark::Google`, the same code as the web sign-in. |
 | `app/controllers/mcp/` | The Stark MCP tools. Each asks the permission question its web or API counterpart asks. |
+| `lib/stark/groups.rb`, `db/migrate/…_stark_create_groups.rb`, `app/controllers/stark/groups_controller.rb`, `app/controllers/stark/template_groups_controller.rb`, `app/views/stark/groups/` | Groups: the tables, the Settings -> Groups page, and the template page's Groups menu. The MCP tools `list_groups`, `create_group`, `delete_group`, `add_group_member`, `remove_group_member` and `share_template`'s `groups`. |
 
 ## Traps
 
@@ -142,6 +165,12 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
 - `create` on Template is checked twice: on the new template, and on the SOURCE template when
   cloning. Rules are therefore "any new record" or "a template you may read". Never "create per
   account": that let anyone clone any template.
+- Group rules reach memberships through `Template#stark_group_memberships` (has_many through two levels).
+  `user_id` and `role` in one nested hash match the same membership row, in SQL and in memory. CanCan's
+  default `:subquery` strategy keeps those joins from duplicating rows; never switch it to `:left_join`.
+- `:destroy` on a contract means archive for a group manager, but upstream also destroys with
+  `permanently=true`; `Stark::SubmissionGuard` keeps that delete to the sender and admins. A new rule that
+  grants `:destroy` relies on that guard.
 - Ruby shorthand hashes (`account_id:` with no value) at the end of a line continue onto the next
   line. Write `account_id: account_id`.
 - Upstream's own Template rule is a scope with a block; CanCan cannot combine it with other rules
@@ -154,7 +183,12 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
 - Members can see that other templates exist in a few places: folder names, the example template
   id on the API settings page, and "you have templates" checks on dashboards. They cannot open,
   list, clone or send those templates.
-- Contracts started through a public signing link have no sender, so only admins see them.
+- Contracts started through a public signing link have no sender, so only admins see them, and the members
+  of a group the template is shared with.
+- Group managers learn whether an address has a DocuSeal user when they add it to their group.
+- Template managers see every group and its members (they may share any template with any group).
+- A group's address gets copies only of contracts signed after its template was shared with the group; it is
+  worked out when the contract completes.
 - Webhooks are account-wide (admin-only to configure): a webhook receives every contract's events.
 - Anyone holding a signer link or a signed copy's link sees that document: upstream's signing model.
 - A member can archive their own user (and is then locked out until an admin restores it).
@@ -174,6 +208,9 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
 - A non-admin's contract carries no BCC of its own, so it follows the template's or account's BCC
   as it is when the contract completes: an admin changing it later also changes it for contracts
   still being signed.
+- Group members see the signing links of the contracts they can see (web copy-link buttons, the API's
+  signer `slug`, the export's link column, get_document), as their sender does: whoever has one can sign in
+  that signer's place. Hiding them would take a patch in each of those places.
 - The MCP server hands a sender their signers' signing links (on a send without email, and while
   following a contract), as the web's "copy link" does. Whoever is given a link can sign as that signer.
 - Resending an invitation is not rate-limited (upstream limits it only on its hosted service).

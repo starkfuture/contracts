@@ -118,8 +118,8 @@ def ids(payload):
 
 # --- Templates over the API -------------------------------------------------------------------
 everything = sorted(T.values())
-expect_templates = {"admin": everything, "tm": everything, "m1": sorted([T["t_m1"], T["t_shared"]]),
-                    "m2": [T["t_shared"]]}
+expect_templates = {"admin": everything, "tm": everything, "m1": sorted([T["t_m1"], T["t_group"], T["t_shared"]]),
+                    "m2": [T["t_shared"]], "m3": [T["t_shared"]]}
 for user, want in expect_templates.items():
     s, body = api(user, "GET", "/templates?limit=100")
     check(f"api: {user} lists exactly its templates", s == 200 and ids(body) == want, f"{s} {body if s != 200 else ids(body)}")
@@ -172,7 +172,7 @@ if made.get("m2") and made.get("m1"):
 # --- Built-in MCP -------------------------------------------------------------------------------
 data = mcp("m1", "search_templates", {"q": ""})  # [{id, name}]
 names = sorted(t["name"] for t in data) if data is not None else None
-check("mcp: m1 search_templates sees only its own and shared", names == ["Company shared", "Member1 private"], names)
+check("mcp: m1 search_templates sees only its own and shared", names == ["Company shared", "Group acta", "Member1 private"], names)
 data = mcp("m2", "search_documents", {"q": ""})  # [{id, ...}] one per submission
 seen = {d["id"] for d in data} if data is not None else None
 check("mcp: m2 search_documents lists exactly its own contracts", seen == set(made.get("m2", [])), seen)
@@ -386,7 +386,8 @@ tools_req = urllib.request.Request(BASE + "/mcp", method="POST", headers={"Autho
 listed = {t["name"]: t for t in json.loads(urllib.request.urlopen(tools_req, timeout=30).read())["result"]["tools"]}
 want_tools = {"search_templates", "load_template", "create_template", "send_documents", "search_documents",
               "get_document", "archive_document", "resend_invitation", "share_template", "list_users",
-              "set_user_role", "invite_user", "replace_template_document"}
+              "set_user_role", "invite_user", "replace_template_document",
+              "list_groups", "create_group", "delete_group", "add_group_member", "remove_group_member"}
 check("mcp: tools/list has every tool, each with a schema and annotations",
       set(listed) == want_tools and all(t.get("inputSchema") and "readOnlyHint" in t.get("annotations", {}) for t in listed.values()),
       sorted(listed))
@@ -571,6 +572,159 @@ for rid in ("req-abc", 0):
     check(f"mcp: a refusal answers request id {rid!r} with a tool error over HTTP 200",
           status == 200 and body.get("id") == rid and res.get("isError") is True
           and res["content"][0]["text"] == "Forbidden: your DocuSeal role does not allow this.", f"{status} {body}")
+
+# --- Groups (Stark::Groups) ------------------------------------------------------------------------
+# A group shares a template's contracts among its members: m1 manages "IT support", m2 is a member, m3 and
+# tm are outsiders. t_group is m1's private template. Same story as the acceptance test in FORK.md.
+o, _ = mcpx("m1", "create_group", {"name": "IT support"})
+check("groups: a member cannot create a group", o == "Forbidden", o)
+o, g = mcpx("admin", "create_group", {"name": "IT support", "email": "IT_support@stark-test.example"})
+check("groups: admin creates a group with its address", o == "ok" and g["email"] == "it_support@stark-test.example", f"{o} {g}")
+gid = (g or {}).get("id")
+o, _ = mcpx("admin", "create_group", {"name": "it support"})
+check("groups: a second group with the same name is refused", o.startswith("error:"), o)
+o, _ = mcpx("admin", "create_group", {"name": "Bad", "email": "a@x.example, b@x.example"})
+check("groups: an address list is refused", o.startswith("error:"), o)
+m2_email = api("m2", "GET", "/user")[1]["email"]
+o, _ = mcpx("admin", "add_group_member", {"group_id": gid, "email": U["m1"]["email"], "role": "manager"})
+check("groups: admin makes m1 a manager", o == "ok", o)
+o, _ = mcpx("m1", "add_group_member", {"group_id": gid, "email": m2_email})
+check("groups: the manager adds m2 as a member", o == "ok", o)
+o, _ = mcpx("m1", "add_group_member", {"group_id": gid, "email": U["m3"]["email"], "role": "manager"})
+check("groups: a manager cannot make managers", o == "Forbidden", o)
+o, _ = mcpx("m1", "add_group_member", {"group_id": gid, "email": m2_email, "role": "manager"})
+check("groups: a manager cannot promote a member", o == "Forbidden", o)
+o, _ = mcpx("m2", "add_group_member", {"group_id": gid, "email": U["m3"]["email"]})
+check("groups: a plain member cannot add people", o == "Forbidden", o)
+o, _ = mcpx("m3", "add_group_member", {"group_id": gid, "email": U["m3"]["email"]})
+check("groups: an outsider cannot add itself (the group is not visible)", o == "Not found", o)
+o, _ = mcpx("m1", "add_group_member", {"group_id": gid, "email": "nobody@stark-test.example"})
+check("groups: an address with no DocuSeal user is refused", o.startswith("error:"), o)
+o, mine = mcpx("m1", "list_groups", {})
+check("groups: m1 lists its group, its role and members",
+      o == "ok" and len(mine) == 1 and mine[0]["your_role"] == "manager"
+      and sorted(x["role"] for x in mine[0]["members"]) == ["manager", "member"], f"{o} {mine}")
+o, none = mcpx("m3", "list_groups", {})
+check("groups: an outsider lists no group", o == "ok" and none == [], f"{o} {none}")
+o, every = mcpx("tm", "list_groups", {})
+check("groups: a template manager sees every group", o == "ok" and [x["id"] for x in every] == [gid], f"{o} {every}")
+
+o, _ = mcpx("m2", "share_template", {"template_id": T["t_group"], "groups": [gid]})
+check("groups: m2 cannot share a template it cannot see", o == "Not found", o)
+o, _ = mcpx("m1", "share_template", {"template_id": T["t_shared"], "groups": [gid]})
+check("groups: a manager cannot share someone else's template", o == "Forbidden", o)
+o, _ = mcpx("m3", "share_template", {"template_id": T["t_shared"], "groups": [gid]})
+check("groups: an outsider cannot share into a group it cannot see", o == "Not found", o)
+o, res = mcpx("m1", "share_template", {"template_id": T["t_group"], "groups": [gid]})
+check("groups: the manager shares its own template with its group",
+      o == "ok" and [x["id"] for x in res["groups"]] == [gid] and res["shared"] is False, f"{o} {res}")
+o, res = mcpx("m1", "share_template", {"template_id": T["t_group"], "groups": [gid]})
+check("groups: sharing again changes nothing and answers the same", o == "ok" and [x["id"] for x in res["groups"]] == [gid], f"{o} {res}")
+o, _ = mcpx("m1", "add_group_member", {"group_id": gid, "email": m2_email})
+check("groups: adding an existing member again is a no-op", o == "ok", o)
+check("groups: m2 now sees the group template, m3 does not",
+      T["t_group"] in ids(api("m2", "GET", "/templates?limit=100")[1]) and api("m3", "GET", f"/templates/{T['t_group']}")[0] == 403)
+data = mcp("m3", "search_templates", {"q": "Group"})
+check("groups: an outsider's search_templates does not find it", data == [], data)
+
+o, g2 = mcpx("m2", "send_documents", {"template_id": T["t_group"], "send_email": False,
+                                      "submitters": [{"email": "acta-m2@example.com", "role": "Signer"}]})
+check("groups: m2 sends the group template", o == "ok", f"{o} {g2}")
+g2id = (g2 or {}).get("id")
+s, body = api("m1", "POST", "/submissions", {"template_id": T["t_group"], "send_email": False,
+                                             "submitters": [{"role": "Signer", "email": "acta-m1@example.com"}]})
+g1id = body[0]["submission_id"] if s == 200 else None
+check("groups: m1 sends the group template over the API", s == 200, f"{s} {body}")
+o, g2b = mcpx("m2", "send_documents", {"template_id": T["t_group"], "send_email": False,
+                                       "submitters": [{"email": "acta-m2b@example.com", "role": "Signer"}]})
+g2bid = (g2b or {}).get("id")
+
+seen = {d["id"] for d in mcp("m1", "search_documents", {"q": ""}) or []}
+check("groups: m1 finds m2's acta with search_documents", {g2id, g1id} <= seen, seen)
+s, body = api("m1", "GET", "/submissions?limit=100")
+check("groups: m1's /api/submissions lists m2's acta", s == 200 and g2id in ids(body), s)
+o, doc = mcpx("m1", "get_document", {"submission_id": g2id})
+check("groups: m1 opens m2's acta with get_document", o == "ok" and doc["status"] == "pending", f"{o} {doc}")
+g2_sid = ((doc or {}).get("submitters") or [{}])[0].get("id")
+s, _, page = web["m1"].get(f"/submissions/{g2id}")
+check("groups: m1 opens m2's acta on the web", s == 200 and "acta-m2@example.com" in page, s)
+# The resend button also needs mail set up (absent in the test pod); the request it sends is checked here.
+s, loc, _ = web["m3"].form("POST", f"/submitters/{g2_sid}/send_email", {}, "/settings/profile")
+check("web: an outsider cannot resend the acta's invitation", denied(s, loc), f"{s} {loc}")
+s, loc, _ = web["m1"].form("POST", f"/submitters/{g2_sid}/send_email", {}, f"/submissions/{g2id}")
+check("web: m1 resends the invitation of m2's acta", s in (302, 303) and not denied(s, loc), f"{s} {loc}")
+o, _ = mcpx("m1", "resend_invitation", {"submitter_id": g2_sid})
+check("groups: m1 resends the invitation of m2's acta", o == "ok" and wait_event(g2id, "send_email"), o)
+s, _ = api("m1", "PUT", f"/submitters/{g2_sid}", {"email": "hijack@example.com"})
+check("groups: m1 cannot change a signer of m2's acta", s == 403, s)
+for who in ("m3", "tm"):
+    o, _ = mcpx(who, "get_document", {"submission_id": g2id})
+    s = api(who, "GET", f"/submissions/{g2id}")[0]
+    ws, wloc, _ = web[who].get(f"/submissions/{g2id}")
+    o2, _ = mcpx(who, "resend_invitation", {"submitter_id": g2_sid})
+    seen = {d["id"] for d in mcp(who, "search_documents", {"q": ""}) or []}
+    check(f"groups: {who}, not in the group, sees the acta nowhere (MCP, API, web) and cannot resend",
+          o == "Not found" and s == 403 and denied(ws, wloc) and denied_mcp(o2) and g2id not in seen, f"{o} {s} {ws} {o2}")
+others = set(made.get("tm", []) + made.get("admin", []) + made.get("m2", []))
+s, body = api("m1", "GET", "/submissions?limit=100")
+check("groups: m1 sees no contract of templates outside its groups (only its own)",
+      s == 200 and not (set(ids(body)) & others), ids(body) if s == 200 else s)
+
+o, _ = mcpx("m2", "archive_document", {"submission_id": g1id})
+check("groups: a plain member cannot archive another's acta",
+      denied_mcp(o) and not api("m1", "GET", f"/submissions/{g1id}")[1].get("archived_at"), o)
+o, _ = mcpx("m1", "archive_document", {"submission_id": g2bid})
+check("groups: the manager archives m2's acta", o == "ok" and bool(api("m2", "GET", f"/submissions/{g2bid}")[1].get("archived_at")), o)
+s, _ = api("m1", "DELETE", f"/submissions/{g2bid}?permanently=true")
+check("groups: the manager cannot delete m2's acta", s == 403 and api("admin", "GET", f"/submissions/{g2bid}")[0] == 200, s)
+
+s, _ = api("m2", "PUT", f"/submitters/{g2_sid}", {"completed": True})
+o, doc = mcpx("m1", "get_document", {"submission_id": g2id})
+pdf_ok = False
+if o == "ok" and doc.get("documents"):
+    with urllib.request.urlopen(doc["documents"][0]["url"].replace("http://localhost:3000", BASE), timeout=30) as r:
+        pdf_ok = r.read(5) == b"%PDF-"
+check("groups: m1 gets the signed PDF and audit log of m2's acta",
+      o == "ok" and doc["status"] == "completed" and pdf_ok and bool(doc.get("audit_log_url")), f"complete {s} {o} {doc}")
+check("groups: m1 downloads its documents over the API", api("m1", "GET", f"/submissions/{g2id}/documents")[0] == 200)
+
+o, _ = mcpx("m2", "remove_group_member", {"group_id": gid, "user_id": U["m1"]["id"]})
+check("groups: a plain member cannot remove the manager", o == "Forbidden", o)
+o, _ = mcpx("m1", "remove_group_member", {"group_id": gid, "user_id": U["m2"]["id"]})
+check("groups: the manager removes m2", o == "ok", o)
+check("groups: at once m2 no longer sees m1's acta and still sees its own",
+      api("m2", "GET", f"/submissions/{g1id}")[0] == 403 and api("m2", "GET", f"/submissions/{g2id}")[0] == 200
+      and mcpx("m2", "get_document", {"submission_id": g1id})[0] == "Not found"
+      and g1id not in {d["id"] for d in mcp("m2", "search_documents", {"q": ""}) or []})
+check("groups: m2 no longer sees the group template", api("m2", "GET", f"/templates/{T['t_group']}")[0] == 403)
+
+o, res = mcpx("m1", "share_template", {"template_id": T["t_group"], "groups": []})
+check("groups: the manager unshares its template", o == "ok" and res["groups"] == [], f"{o} {res}")
+check("groups: after unsharing, m1 no longer sees m2's acta", api("m1", "GET", f"/submissions/{g2id}")[0] == 403)
+
+s, loc, page = web["m1"].get("/stark/groups")
+check("web: the groups page lists m1's group", s == 200 and "IT support" in page, f"{s} {loc}")
+s, loc, page = web["m3"].get("/stark/groups")
+check("web: an outsider's groups page shows no group", s == 200 and "IT support" not in page, f"{s} {loc}")
+s, loc, page = web["m1"].get(f"/templates/{T['t_group']}")
+check("web: the template page offers the manager its group", s == 200 and "group_ids[]" in page, f"{s} {loc}")
+s, loc, _ = web["m1"].form("PATCH", f"/stark/templates/{T['t_group']}/groups", {"group_ids[]": str(gid)}, f"/templates/{T['t_group']}")
+check("web: the manager shares its template with its group from the template page",
+      s in (302, 303) and [x["id"] for x in mcpx("m1", "list_groups", {})[1][0]["templates"]] == [T["t_group"]]
+      and api("m1", "GET", f"/submissions/{g2id}")[0] == 200, f"{s} {loc}")
+s, loc, page = web["m1"].form("POST", f"/stark/groups/{gid}/members", {"email": "nobody@stark-test.example"}, "/stark/groups")
+check("web: adding an unknown address says so (no error page)", s in (302, 303) and loc.endswith("/stark/groups"), f"{s} {loc}")
+s, loc, _ = web["m3"].form("POST", "/stark/groups", {"name": "Rogue"}, "/stark/groups")
+check("web: a member cannot create a group", denied(s, loc) and "Rogue" not in json.dumps(mcpx("admin", "list_groups", {})[1]), f"{s} {loc}")
+s, loc, _ = web["m1"].form("PATCH", f"/stark/groups/{gid}", {"email": "evil@evil.example"}, "/stark/groups")
+check("web: a manager cannot change the group's address",
+      denied(s, loc) and mcpx("admin", "list_groups", {})[1][0]["email"] == "it_support@stark-test.example", f"{s} {loc}")
+
+o, _ = mcpx("m1", "delete_group", {"group_id": gid})
+check("groups: a manager cannot delete the group", o == "Forbidden", o)
+o, _ = mcpx("admin", "delete_group", {"group_id": gid})
+check("groups: admin deletes the group; its manager keeps only what it sent",
+      o == "ok" and api("m1", "GET", f"/submissions/{g2id}")[0] == 403 and api("m1", "GET", f"/submissions/{g1id}")[0] == 200, o)
 
 # Staff links open the internal admin host (STARK_ADMIN_URL in tests/k8s_pod.py), not the public one.
 o, made = mcpx("m1", "create_template", {"name": "Admin host edit link"})

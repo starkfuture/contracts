@@ -5,6 +5,14 @@
 ActiveSupport.on_load(:routes) do
   patch '/stark/templates/:template_id/visibility', to: 'stark/template_visibility#update',
                                                     as: :stark_template_visibility
+  # Groups (Stark::Groups): the groups page, members, and which groups a template is shared with.
+  get '/stark/groups', to: 'stark/groups#index', as: :stark_groups
+  post '/stark/groups', to: 'stark/groups#create'
+  patch '/stark/groups/:id', to: 'stark/groups#update', as: :stark_group
+  delete '/stark/groups/:id', to: 'stark/groups#destroy'
+  post '/stark/groups/:id/members', to: 'stark/groups#add_member', as: :stark_group_members
+  delete '/stark/groups/:id/members/:user_id', to: 'stark/groups#remove_member', as: :stark_group_member
+  patch '/stark/templates/:template_id/groups', to: 'stark/template_groups#update', as: :stark_template_groups
   # Sign in with Google (Stark::Google). The callback path is the one registered in Google Cloud.
   get '/auth/google', to: 'stark/google_sessions#new', as: :stark_google_sign_in
   get '/identity/connect/oidc-signin', to: 'stark/google_sessions#create', as: :stark_google_callback
@@ -29,6 +37,7 @@ Rails.application.config.to_prepare do
   end
 
   Template.include(Stark::TemplateGuard) unless Template < Stark::TemplateGuard
+  Template.include(Stark::Groups::TemplateAssociations) unless Template < Stark::Groups::TemplateAssociations
   Submission.include(Stark::SubmissionGuard) unless Submission < Stark::SubmissionGuard
   User.include(Stark::UserGuard) unless User < Stark::UserGuard
 

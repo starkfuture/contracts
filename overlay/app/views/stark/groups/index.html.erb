@@ -1,0 +1,66 @@
+<div class="flex-wrap space-y-4 md:flex md:flex-nowrap md:space-y-0 md:space-x-10">
+  <%= render 'shared/settings_nav' %>
+  <div class="md:flex-grow">
+    <h1 class="text-4xl font-bold mb-2">Groups</h1>
+    <p class="mb-6 opacity-70">Members of a group can send the templates shared with it and see every contract made from them, whoever sent it. Its address, if any, receives a copy of each signed contract. Admins create groups; a group's managers add and remove members.</p>
+    <% if can?(:create, @new_group) %>
+      <%= form_tag stark_groups_path, class: 'flex flex-wrap gap-2 mb-8' do %>
+        <input name="name" required placeholder="Group name" class="base-input w-60">
+        <input name="email" type="email" placeholder="Address for signed copies (optional)" class="base-input w-80">
+        <button class="base-button">Create group</button>
+      <% end %>
+    <% end %>
+    <% if @groups.empty? %>
+      <p>You are not in any group.</p>
+    <% end %>
+    <% @groups.each do |group| %>
+      <% templates = group.templates.reject(&:archived_at?).sort_by(&:name) %>
+      <div class="card bg-base-200 p-4 mb-6" id="group-<%= group.id %>">
+        <div class="flex items-center gap-4 mb-2">
+          <h2 class="text-2xl font-semibold mr-auto"><%= group.name %></h2>
+          <% if can?(:destroy, group) %>
+            <%= button_to 'Delete group', stark_group_path(group), method: :delete, class: 'btn btn-sm btn-outline btn-error',
+                          form: { onsubmit: "return confirm('Delete this group? Its members stop seeing its contracts.')" } %>
+          <% end %>
+        </div>
+        <% if can?(:update, group) %>
+          <%= form_tag stark_group_path(group), method: :patch, class: 'flex gap-2 mb-3' do %>
+            <input name="email" type="email" value="<%= group.email %>" placeholder="Address for signed copies" class="base-input w-80">
+            <button class="btn btn-sm">Save address</button>
+          <% end %>
+        <% else %>
+          <p class="mb-3">Signed copies to: <%= group.email.presence || 'nobody' %></p>
+        <% end %>
+        <table class="table table-sm mb-3">
+          <thead><tr><th>Member</th><th>Role</th><th></th></tr></thead>
+          <tbody>
+            <% group.memberships.sort_by { |m| m.user.email }.each do |m| %>
+              <tr>
+                <td><%= m.user.full_name.presence || m.user.email %> <span class="opacity-60"><%= m.user.email %></span></td>
+                <td><%= m.role %></td>
+                <td class="text-right">
+                  <% if can?(:destroy, m) %>
+                    <%= button_to 'Remove', stark_group_member_path(group, m.user_id), method: :delete, class: 'link text-sm' %>
+                  <% end %>
+                </td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+        <% if can?(:create, Stark::Groups::Membership.new(group:, role: Stark::Groups::MEMBER)) %>
+          <%= form_tag stark_group_members_path(group), class: 'flex gap-2 mb-3' do %>
+            <input name="email" type="email" required placeholder="name@starkfuture.com" class="base-input w-72">
+            <% if can?(:create, Stark::Groups::Membership.new(group:, role: Stark::Groups::MANAGER)) %>
+              <select name="role" class="base-select w-36"><option value="member">member</option><option value="manager">manager</option></select>
+            <% end %>
+            <button class="btn btn-sm">Add</button>
+          <% end %>
+        <% end %>
+        <p class="text-sm">Templates:
+          <% if templates.empty? %>none<% end %>
+          <%= safe_join(templates.map { |t| can?(:read, t) ? link_to(t.name, template_path(t), class: 'link') : t.name }, ', ') %>
+        </p>
+      </div>
+    <% end %>
+  </div>
+</div>

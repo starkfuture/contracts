@@ -91,4 +91,7 @@ result[:invitation_mentions_google] = with_admin[:invitation].include?('Sign in 
 ENV.delete('STARK_ADMIN_URL')
 result[:admin_links_unset] = check_links.call(render_links.call, app)
 ENV['STARK_ADMIN_URL'] = admin
+# The group's address got the signed copy of the contract made from its template (tests/matrix.py
+# "Groups"), though that contract was sent without emails.
+result[:group_copy] = EmailEvent.exists?(email: 'it_support@stark-test.example')
 puts "PROBE=#{JSON.generate(result)}"
