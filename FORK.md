@@ -79,6 +79,10 @@ DocuSeal, unchanged.
 - Whoever leaves the company is archived in DocuSeal: that ends their Claude connection at once.
   Losing the Google account only stops new connections; an existing one runs to its 30-day end.
 
+- A typed signature looks written with a pen, not typeset. Its font must have every accented letter of the
+  European names that sign with us: a missing one is drawn in another font in the middle of the name.
+  Signatures already made are stored as images and never change.
+
 ## How the fork is built
 
 Upstream source is not copied here. The image is the official DocuSeal image (the multi-arch index
@@ -125,6 +129,7 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
 | 0018 | `app/views/submissions/show.html.erb` | The resend button asks the same `:resend`. |
 | 0019 | `app/jobs/process_submitter_completion_job.rb` | A copy of the signed contract to each group the template is shared with. |
 | 0020 | `app/views/shared/_settings_nav_extra.html.erb` | "Groups" in the settings menu (empty upstream). |
+| 0021 | `lib/submitters/generate_font_image.rb` | Signatures the server draws from text use the same font as the signing page. |
 
 | Stark file | What |
 |---|---|
@@ -137,6 +142,7 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
 | `lib/stark/google.rb`, `app/controllers/stark/google_sessions_controller.rb`, `app/views/stark/_google_sign_in.html.erb` | Sign in with Google (OpenID Connect code flow, ID token signature checked against Google's keys with the `jwt` gem DocuSeal already ships). |
 | `lib/stark/admin_links.rb` (wired in `config/initializers/stark.rb`) | Staff links on the admin host: whole mailers or controllers whose links are all for staff, and only the sender's emails of the signer mailer. |
 | `app/views/user_mailer/invitation_email.html.erb` | The invitation: Sign in with Google, or set a password (replaces upstream's file, pinned). |
+| `public/fonts/DancingScript-Regular.otf` | The typed-signature font: Square Peg (OFL, licence beside it) under upstream's file name. |
 | `app/views/layouts/mailer.html.erb` | The Stark email layout (replaces upstream's whole file, which is pinned so an upgrade shows its changes). Email texts stay in Settings → Personalization. |
 | `lib/stark/current.rb`, `config/initializers/stark.rb` | Who is acting in this request; the share route. |
 | `app/controllers/stark/template_visibility_controller.rb`, `app/views/stark/` | Share with company / make private. |
@@ -147,6 +153,11 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
 
 ## Traps
 
+- The signing page loads the signature font from a URL compiled into upstream's JavaScript, so a new font
+  keeps the old file name. The server picks a font by the family name inside the file: change the file
+  without patch 0021 and it silently draws in a fallback font.
+- Browsers and any CDN keep that URL for months. After changing the font, purge `/fonts/*`; someone who
+  signed before may still see the old font until their browser's copy expires.
 - `EMAIL_HOST` (upstream) is no way to reach the admin host: it also moves signers' links.
 - Personalization texts are not code: a link typed into one keeps its host. Point staff at a
   contract with `{submission.link}`, never a typed address.
