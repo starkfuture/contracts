@@ -94,4 +94,13 @@ ENV['STARK_ADMIN_URL'] = admin
 # The group's address got the signed copy of the contract made from its template (tests/matrix.py
 # "Groups"), though that contract was sent without emails.
 result[:group_copy] = EmailEvent.exists?(email: 'it_support@stark-test.example')
+# The server draws typed signatures in the font the signing page loads (same file, family name matching),
+# and that font has the accented letters of European names.
+name = Submitters::GenerateFontImage::FONT_ALIASES.fetch('signature')
+font = Submitters::GenerateFontImage::FONTS.fetch(name)
+family, charset = IO.popen(['fc-query', '-f', "%{family} %{style}\n%{charset}", font], &:read).split("\n", 2)
+codes = charset.split.flat_map { |r| a, b = r.split('-').map(&:hex); (a..(b || a)).to_a }
+letters = 'ÁÀÂÄÃÅÆÇÉÈÊËÍÎÏÑÓÒÔÖÕØŒÚÙÛÜÝŸßŁŻŹŚĆŃĄĘŠŽČŘĚŮĎŤŇŐŰĞİŞȘȚĐŪĀĒĪĶĻŅĢ'
+result[:signature_font] = font == Rails.public_path.join('fonts/DancingScript-Regular.otf').to_s && family == name &&
+                          ((letters + letters.downcase + 'ı').codepoints - codes - [0x307]).empty?
 puts "PROBE=#{JSON.generate(result)}"

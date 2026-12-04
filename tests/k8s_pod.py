@@ -2,13 +2,13 @@
 """Print a ConfigMap + Pod that run the official DocuSeal image with build/app copied over /app, on a
 throwaway Postgres (the image staging DocuSeal's own database runs). Same files the Dockerfile copies,
 so the test exercises the image's content without a registry push.
-    python3 tests/k8s_pod.py <namespace> | kubectl --context stark-staging apply -f -
+    python3 tests/k8s_pod.py <namespace> | kubectl --context stark-staging apply --server-side -f -
 
 Before copying, the pod checks the image's own copies of the files in PINS: the image must contain
 exactly the upstream source the patches were made against, or the pod refuses to start.
 APP_DIR=<dir> runs other files instead of build/app (tests/baseline.sh).
 """
-import json, os, re, secrets, sys
+import base64, json, os, re, secrets, sys
 
 NS = sys.argv[1]
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -19,18 +19,23 @@ NAME = "docuseal-stark-test"
 
 data = {"PINS": open(os.path.join(ROOT, "PINS")).read(),
         "google_stub.rb": open(os.path.join(ROOT, "tests", "google_stub.rb")).read()}
+binary = {}  # fonts
 items = [{"key": "PINS", "path": "PINS"}, {"key": "google_stub.rb", "path": "google_stub.rb"}]
 for d, _, fs in os.walk(APP):
     for f in fs:
         rel = os.path.relpath(os.path.join(d, f), APP)
         key = rel.replace("/", "__")
-        data[key] = open(os.path.join(d, f)).read()
+        raw = open(os.path.join(d, f), "rb").read()
+        try:
+            data[key] = raw.decode()
+        except UnicodeDecodeError:
+            binary[key] = base64.b64encode(raw).decode()
         items.append({"key": key, "path": f"app/{rel}"})
 
 start_app = " && ".join([
     # the image must be the pinned upstream source
     "cd /app && sha256sum -c -s /stark/PINS || { echo 'image does not match PINS'; exit 1; }",
-    "cd /stark/app && for f in $(find -L . -path '*/..*' -prune -o -type f -print); do mkdir -p /app/$(dirname $f) && cp -L $f /app/$f; done",
+    "cd /stark/app && for f in $(find -L . -path '*/..*' -prune -o -path ./public/fonts -prune -o -type f -print); do mkdir -p /app/$(dirname $f) && cp -L $f /app/$f || exit 1; done",
     "until nc -z 127.0.0.1 5432; do sleep 1; done",
     # stand-in Google (tests/google_stub.rb); upstream ignores the STARK_GOOGLE_* settings
     "(cd /app && bin/bundle exec ruby /stark/google_stub.rb &)",
@@ -40,8 +45,11 @@ start_db = ("B=/usr/lib/postgresql/17/bin; $B/initdb -D /pgdata/d -U postgres --
             "{ $B/postgres -D /pgdata/d -k /tmp -c listen_addresses=127.0.0.1 & P=$!; "
             "wait $P; }")
 
+# The image's public/fonts belongs to root and this pod is not root: mount the fonts instead of copying them.
+fonts = [{"name": "overlay", "mountPath": "/app/public/fonts", "subPath": "app/public/fonts"}] if binary else []
+
 labels = {"app": NAME, "owner": "claude-docuseal-stark"}
-cm = {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": NAME, "namespace": NS, "labels": labels}, "data": data}
+cm = {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": NAME, "namespace": NS, "labels": labels}, "data": data, "binaryData": binary}
 secure = {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}
 pod = {
     "apiVersion": "v1", "kind": "Pod",
@@ -60,7 +68,7 @@ pod = {
                         "DOMAIN": "stark-test.example", "AUTH_URL": "http://127.0.0.1:8099/auth",
                         "TOKEN_URL": "http://127.0.0.1:8099/token", "JWKS_URL": "http://127.0.0.1:8099/certs"}.items()],
              "ports": [{"containerPort": 3000}],
-             "volumeMounts": [{"name": "overlay", "mountPath": "/stark"}, {"name": "data", "mountPath": "/data/docuseal"}],
+             "volumeMounts": [{"name": "overlay", "mountPath": "/stark"}, {"name": "data", "mountPath": "/data/docuseal"}] + fonts,
              "resources": {"requests": {"cpu": "200m", "memory": "768Mi"}, "limits": {"memory": "1536Mi"}},
              "readinessProbe": {"httpGet": {"path": "/up", "port": 3000}, "periodSeconds": 5, "failureThreshold": 60},
              "securityContext": secure},
