@@ -156,6 +156,8 @@ The Dockerfile is a single COPY, so nothing runs at build time and both architec
 - The signing page loads the signature font from a URL compiled into upstream's JavaScript, so a new font
   keeps the old file name. The server picks a font by the family name inside the file: change the file
   without patch 0021 and it silently draws in a fallback font.
+- The public signing host must route `/fonts/` (argo-cd, next to `/packs/`). Without it nothing fails: the
+  signing page quietly draws typed signatures in the browser's default font.
 - Browsers and any CDN keep that URL for months. After changing the font, purge `/fonts/*`; someone who
   signed before may still see the old font until their browser's copy expires.
 - `EMAIL_HOST` (upstream) is no way to reach the admin host: it also moves signers' links.
